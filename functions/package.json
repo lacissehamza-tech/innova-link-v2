@@ -1,0 +1,16 @@
+{
+  "name": "innovalink-functions",
+  "description": "Cloud Functions for INNOVA LINK (FCM push notifications and verified badge review)",
+  "scripts": {
+    "lint": "node --check index.js"
+  },
+  "engines": {
+    "node": "20"
+  },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0"
+  },
+  "private": true
+}

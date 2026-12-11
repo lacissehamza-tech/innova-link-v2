@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">INNOVA LINK</string>
+    <string name="default_notification_channel_name">INNOVA LINK Updates</string>
+</resources>

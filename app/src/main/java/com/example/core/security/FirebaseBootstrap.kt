@@ -1,0 +1,219 @@
+package com.example.core.security
+
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.storage.FirebaseStorage
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class FirebaseHealthState(
+    val isFirebaseReady: Boolean = false,
+    val appCheckConfigured: Boolean = false,
+    val authAvailable: Boolean = false,
+    val errorMessage: String? = null,
+    val initializedAtMillis: Long = 0L
+)
+
+enum class StartupDestination {
+    SPLASH,
+    AUTH,
+    AUTHENTICATED_HOME,
+    STANDALONE_LOCAL_HOME
+}
+
+/**
+ * Pure, deterministic startup routing decision helper used by Compose shell and unit tests.
+ */
+object StartupRouteResolver {
+    fun resolvePostSplashDestination(
+        isFirebaseReady: Boolean,
+        hasSignedInUser: Boolean,
+        isGuestPreview: Boolean,
+        forceLocalFallback: Boolean = false
+    ): StartupDestination {
+        if (forceLocalFallback || isGuestPreview) {
+            return StartupDestination.STANDALONE_LOCAL_HOME
+        }
+        if (!isFirebaseReady) {
+            // Firebase unavailable on device -> enter standalone local mode cleanly instead of hanging.
+            return StartupDestination.STANDALONE_LOCAL_HOME
+        }
+        return if (hasSignedInUser) {
+            StartupDestination.AUTHENTICATED_HOME
+        } else {
+            StartupDestination.AUTH
+        }
+    }
+}
+
+/**
+ * Safe Firebase bootstrapper and lazy accessor layer.
+ * Ensures missing Google Play Services, invalid Firebase configuration, or offline startup
+ * never throws uncaught exceptions on the main thread or freezes the Android 14 splash screen.
+ */
+object FirebaseBootstrap {
+    private const val TAG = "FirebaseBootstrap"
+
+    private fun logI(msg: String) {
+        runCatching { Log.i(TAG, msg) }
+    }
+
+    private fun logW(msg: String, t: Throwable? = null) {
+        runCatching {
+            if (t != null) Log.w(TAG, msg, t) else Log.w(TAG, msg)
+        }
+    }
+
+    private fun logE(msg: String, t: Throwable? = null) {
+        runCatching {
+            if (t != null) Log.e(TAG, msg, t) else Log.e(TAG, msg)
+        }
+    }
+
+    private val _healthState = MutableStateFlow(FirebaseHealthState())
+    val healthState: StateFlow<FirebaseHealthState> = _healthState.asStateFlow()
+
+    @Synchronized
+    fun initialize(context: Context, intent: Intent?): FirebaseHealthState {
+        val appContext = context.applicationContext ?: context
+        val startMs = System.currentTimeMillis()
+        var firebaseReady = false
+        var appCheckReady = false
+        var authReady = false
+        var lastError: String? = null
+
+        try {
+            val apps = FirebaseApp.getApps(appContext)
+            val app = if (apps.isEmpty()) {
+                logI("Initializing default FirebaseApp...")
+                FirebaseApp.initializeApp(appContext)
+            } else {
+                apps.firstOrNull() ?: FirebaseApp.getInstance()
+            }
+
+            if (app != null) {
+                firebaseReady = true
+                logI("FirebaseApp ready (name=${app.name}, projectId=${app.options.projectId}).")
+            } else {
+                lastError = "FirebaseApp.initializeApp returned null (check google-services config)."
+                logW(lastError)
+            }
+        } catch (t: Throwable) {
+            lastError = t.localizedMessage ?: t::class.java.simpleName
+            logE("FirebaseApp initialization failed — falling back to local standalone capability", t)
+        }
+
+        if (firebaseReady) {
+            appCheckReady = configureAppCheckSafely(appContext, intent)
+            authReady = safeFirebaseAuth() != null
+            if (!authReady && lastError == null) {
+                lastError = "FirebaseAuth unavailable"
+            }
+        }
+
+        val state = FirebaseHealthState(
+            isFirebaseReady = firebaseReady,
+            appCheckConfigured = appCheckReady,
+            authAvailable = authReady,
+            errorMessage = lastError,
+            initializedAtMillis = System.currentTimeMillis() - startMs
+        )
+        _healthState.value = state
+        logI(
+            "Bootstrap complete in ${state.initializedAtMillis}ms: ready=${state.isFirebaseReady}, " +
+                "appCheck=${state.appCheckConfigured}, auth=${state.authAvailable}, err=${state.errorMessage}"
+        )
+        return state
+    }
+
+    fun reportRuntimeFailure(reason: String, throwable: Throwable? = null) {
+        if (throwable != null) {
+            logE("Firebase runtime failure: $reason", throwable)
+        } else {
+            logW("Firebase runtime failure: $reason")
+        }
+        val current = _healthState.value
+        _healthState.value = current.copy(
+            isFirebaseReady = false,
+            errorMessage = reason
+        )
+    }
+
+    fun isFirebaseAppInitialized(): Boolean {
+        return try {
+            FirebaseApp.getInstance()
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun safeFirebaseAuth(): FirebaseAuth? {
+        if (!isFirebaseAppInitialized()) return null
+        return try {
+            Firebase.auth
+        } catch (t: Throwable) {
+            logE("Failed to obtain FirebaseAuth instance", t)
+            null
+        }
+    }
+
+    fun safeCurrentUser(): FirebaseUser? {
+        return try {
+            safeFirebaseAuth()?.currentUser
+        } catch (t: Throwable) {
+            logW("Failed reading FirebaseAuth.currentUser", t)
+            null
+        }
+    }
+
+    fun safeFirestore(databaseId: String): FirebaseFirestore? {
+        if (databaseId.isBlank() || !isFirebaseAppInitialized()) return null
+        return try {
+            FirebaseFirestore.getInstance(databaseId)
+        } catch (t: Throwable) {
+            logE("Failed to obtain FirebaseFirestore(databaseId=$databaseId)", t)
+            null
+        }
+    }
+
+    fun safeStorage(): FirebaseStorage? {
+        if (!isFirebaseAppInitialized()) return null
+        return try {
+            FirebaseStorage.getInstance()
+        } catch (t: Throwable) {
+            logW("Failed to obtain FirebaseStorage", t)
+            null
+        }
+    }
+
+    fun safeFunctions(): FirebaseFunctions? {
+        if (!isFirebaseAppInitialized()) return null
+        return try {
+            FirebaseFunctions.getInstance()
+        } catch (t: Throwable) {
+            logW("Failed to obtain FirebaseFunctions", t)
+            null
+        }
+    }
+
+    fun safeMessaging(): FirebaseMessaging? {
+        if (!isFirebaseAppInitialized()) return null
+        return try {
+            FirebaseMessaging.getInstance()
+        } catch (t: Throwable) {
+            logW("Failed to obtain FirebaseMessaging", t)
+            null
+        }
+    }
+}

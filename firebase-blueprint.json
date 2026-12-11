@@ -1,0 +1,365 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private user account, academic credentials, privacy controls, and preferences",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "profileType": { "type": "string", "enum": ["STUDENT", "RESEARCHER", "DEVELOPER", "ENTREPRENEUR", "INVESTOR", "INSTITUTION"] },
+        "university": { "type": "string" },
+        "institutionId": { "type": "string" },
+        "specialization": { "type": "string" },
+        "bio": { "type": "string" },
+        "skills": { "type": "array" },
+        "interests": { "type": "array" },
+        "verificationStatus": { "type": "string", "enum": ["UNVERIFIED", "PENDING", "VERIFIED", "REJECTED"] },
+        "verificationDocLabel": { "type": "string" },
+        "verificationDocUrl": { "type": "string" },
+        "privacyPublicProfile": { "type": "boolean" },
+        "privacyAllowMessages": { "type": "boolean" },
+        "privacyAiConsent": { "type": "boolean" },
+        "privacyAnalyticsOptIn": { "type": "boolean" },
+        "biometricLockEnabled": { "type": "boolean" },
+        "preferredLanguage": { "type": "string", "enum": ["AR", "FR", "EN"] },
+        "subscriptionTier": { "type": "string", "enum": ["FREE", "PRO", "INSTITUTIONAL"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "profileType", "verificationStatus", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "FcmToken": {
+      "title": "FcmToken",
+      "description": "Device Firebase Cloud Messaging registration token for push notifications",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string" },
+        "userId": { "type": "string" },
+        "platform": { "type": "string", "enum": ["ANDROID"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["token", "userId", "platform", "updatedAt"]
+    },
+    "VerificationRequest": {
+      "title": "VerificationRequest",
+      "description": "Academic/institutional identity verification submission reviewed by authorized admins",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "university": { "type": "string" },
+        "profileType": { "type": "string", "enum": ["STUDENT", "RESEARCHER", "DEVELOPER", "ENTREPRENEUR", "INVESTOR", "INSTITUTION"] },
+        "docLabel": { "type": "string" },
+        "docUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "VERIFIED", "REJECTED"] },
+        "reviewedBy": { "type": "string" },
+        "reviewNotes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "profileType", "docLabel", "status", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Community-discoverable non-PII innovator profile",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "profileType": { "type": "string", "enum": ["STUDENT", "RESEARCHER", "DEVELOPER", "ENTREPRENEUR", "INVESTOR", "INSTITUTION"] },
+        "university": { "type": "string" },
+        "specialization": { "type": "string" },
+        "bio": { "type": "string" },
+        "skills": { "type": "array" },
+        "verified": { "type": "boolean" },
+        "discoverable": { "type": "boolean" },
+        "followersCount": { "type": "integer" },
+        "followerUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "profileType", "discoverable", "verified", "createdAt", "updatedAt"]
+    },
+    "VaultProject": {
+      "title": "VaultProject",
+      "description": "Innovation Protection Vault timestamped project submission and digital receipt metadata",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "referenceCode": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "accessLevel": { "type": "string", "enum": ["PRIVATE", "INSTITUTIONAL", "PUBLIC"] },
+        "sharedInstitutionIds": { "type": "array" },
+        "sharedInstitutionNames": { "type": "array" },
+        "attachmentNames": { "type": "array" },
+        "attachmentUrls": { "type": "array" },
+        "sha256Digest": { "type": "string" },
+        "disclaimerAccepted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "referenceCode", "title", "description", "category", "accessLevel", "sha256Digest", "disclaimerAccepted", "createdAt", "updatedAt"]
+    },
+    "InnovationVault": {
+      "title": "InnovationVault",
+      "description": "Tamper-evident Proof-of-Prior-Art deposit record with SHA-256 fingerprint and server timestamp",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "referenceCode": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "accessLevel": { "type": "string", "enum": ["PRIVATE", "INSTITUTIONAL", "PUBLIC"] },
+        "sharedInstitutionIds": { "type": "array" },
+        "sharedInstitutionNames": { "type": "array" },
+        "attachmentNames": { "type": "array" },
+        "attachmentUrls": { "type": "array" },
+        "attachmentHashes": { "type": "array" },
+        "contentHashSha256": { "type": "string" },
+        "disclaimerAccepted": { "type": "boolean" },
+        "createdAtServer": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "ownerName", "referenceCode", "title", "description", "category", "accessLevel", "contentHashSha256", "disclaimerAccepted", "createdAtServer", "updatedAt"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Social feed innovation post or project update",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorRole": { "type": "string" },
+        "authorInstitution": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "category": { "type": "string" },
+        "hashtags": { "type": "array" },
+        "imageLabel": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "likesCount": { "type": "integer" },
+        "likedByUids": { "type": "array" },
+        "commentsCount": { "type": "integer" },
+        "trendingScore": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorRole", "title", "content", "category", "visibility", "likesCount", "commentsCount", "createdAt", "updatedAt"]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "Comment on a community post",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "text": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorId", "authorName", "text", "visibility", "createdAt"]
+    },
+    "CollaborationRequest": {
+      "title": "CollaborationRequest",
+      "description": "Collaboration request connecting students, researchers, developers, investors, and institutions",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "ownerInstitution": { "type": "string" },
+        "projectTitle": { "type": "string" },
+        "summary": { "type": "string" },
+        "neededRoles": { "type": "array" },
+        "neededSkills": { "type": "array" },
+        "targetAudience": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "CLOSED"] },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "applicantUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "projectTitle", "summary", "targetAudience", "status", "visibility", "createdAt", "updatedAt"]
+    },
+    "Institution": {
+      "title": "Institution",
+      "description": "University, incubator, research lab, company, or government institution space",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "nameAr": { "type": "string" },
+        "nameFr": { "type": "string" },
+        "type": { "type": "string", "enum": ["UNIVERSITY", "INCUBATOR", "LAB", "COMPANY", "GOVERNMENT"] },
+        "city": { "type": "string" },
+        "country": { "type": "string" },
+        "description": { "type": "string" },
+        "announcement": { "type": "string" },
+        "opportunities": { "type": "array" },
+        "verified": { "type": "boolean" },
+        "publicListing": { "type": "boolean" },
+        "followerUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "type", "city", "country", "publicListing", "verified", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Private or group messaging conversation",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "type": { "type": "string", "enum": ["PRIVATE", "GROUP"] },
+        "memberUids": { "type": "array" },
+        "memberNames": { "type": "array" },
+        "lastMessage": { "type": "string" },
+        "lastSenderId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "type", "memberUids", "lastSenderId", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message in a private or group conversation",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "attachmentType": { "type": "string", "enum": ["TEXT", "IMAGE", "DOCUMENT", "VOICE"] },
+        "attachmentLabel": { "type": "string" },
+        "attachmentUrl": { "type": "string" },
+        "readByUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "memberUids", "senderId", "senderName", "text", "attachmentType", "createdAt"]
+    },
+    "ApprovedViewer": {
+      "title": "ApprovedViewer",
+      "description": "Authorized reviewer granted confidential read access to an Innovation Vault deposit",
+      "type": "object",
+      "properties": {
+        "viewerUid": { "type": "string" },
+        "viewerName": { "type": "string" },
+        "viewerRole": { "type": "string" },
+        "grantedBy": { "type": "string" },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["viewerUid"]
+    },
+    "SubscriptionRequest": {
+      "title": "SubscriptionRequest",
+      "description": "Account upgrade request for PRO or INSTITUTIONAL tier linked to UserAccount.subscriptionTier",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "currentTier": { "type": "string", "enum": ["FREE", "PRO", "INSTITUTIONAL"] },
+        "requestedTier": { "type": "string", "enum": ["PRO", "INSTITUTIONAL"] },
+        "billingCycle": { "type": "string", "enum": ["MONTHLY", "ANNUAL"] },
+        "institutionName": { "type": "string" },
+        "notes": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "reviewedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "currentTier", "requestedTier", "billingCycle", "status", "createdAt", "updatedAt"]
+    },
+    "CallSession": {
+      "title": "CallSession",
+      "description": "Live audio/video WebRTC (Jitsi Meet) call signaling session inside a conversation",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "initiatorId": { "type": "string" },
+        "initiatorName": { "type": "string" },
+        "callType": { "type": "string", "enum": ["AUDIO", "VIDEO"] },
+        "status": { "type": "string", "enum": ["RINGING", "ACTIVE", "ENDED"] },
+        "provider": { "type": "string", "enum": ["JITSI_MEET"] },
+        "roomSlug": { "type": "string" },
+        "roomUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "memberUids", "initiatorId", "initiatorName", "callType", "status", "provider", "roomSlug", "roomUrl", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Owner-isolated private user settings, PII, and verification state"
+    },
+    "/users/{userId}/fcm_tokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/FcmToken" },
+      "description": "Owner-isolated FCM registration tokens for push notifications"
+    },
+    "/verification_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/VerificationRequest" },
+      "description": "Verification requests submitted by users and reviewed by authorized admins"
+    },
+    "/subscription_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/SubscriptionRequest" },
+      "description": "Subscription tier upgrade requests reviewed by authorized admins"
+    },
+    "/public_profiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Community-discoverable public innovator profiles"
+    },
+    "/vault_projects/{projectId}": {
+      "schema": { "$ref": "#/entities/VaultProject" },
+      "description": "Legacy timestamped innovation protection vault records"
+    },
+    "/innovation_vault/{vaultId}": {
+      "schema": { "$ref": "#/entities/InnovationVault" },
+      "description": "Proof-of-Prior-Art innovation vault deposits with immutable contentHashSha256 and createdAtServer"
+    },
+    "/innovation_vault/{vaultId}/approved_viewers/{viewerUid}": {
+      "schema": { "$ref": "#/entities/ApprovedViewer" },
+      "description": "Authorized reviewers granted confidential read access to a Vault item"
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPost" },
+      "description": "Innovation community feed posts"
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostComment" },
+      "description": "Comments under a community post"
+    },
+    "/collaborations/{collabId}": {
+      "schema": { "$ref": "#/entities/CollaborationRequest" },
+      "description": "Collaboration network requests and skill matching"
+    },
+    "/institutions/{institutionId}": {
+      "schema": { "$ref": "#/entities/Institution" },
+      "description": "Universities, incubators, labs, companies, and government spaces"
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Private and group messaging conversations"
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages inside a conversation"
+    },
+    "/conversations/{conversationId}/calls/{callId}": {
+      "schema": { "$ref": "#/entities/CallSession" },
+      "description": "Live audio/video call signaling sessions inside a conversation"
+    }
+  }
+}

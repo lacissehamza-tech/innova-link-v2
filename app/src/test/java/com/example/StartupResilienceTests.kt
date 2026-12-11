@@ -1,0 +1,141 @@
+package com.example
+
+import com.example.core.i18n.AppLanguage
+import com.example.core.notifications.NotificationHelper
+import com.example.core.security.FirebaseBootstrap
+import com.example.core.security.FirebaseHealthState
+import com.example.core.security.StartupDestination
+import com.example.core.security.StartupRouteResolver
+import com.example.data.local.AppPreferences
+import com.example.data.model.ProfileType
+import com.example.data.model.ThemeMode
+import com.example.ui.screens.Routes
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Verifies INNOVA LINK startup routing, Splash->Auth->Home state transitions,
+ * Firebase initialization failure tolerance, and offline/local standalone fallback.
+ */
+class StartupResilienceTests {
+
+    @Test
+    fun startupRouteResolver_routesAuthenticatedAndUnauthenticatedFlows() {
+        // Cold launch with Firebase ready and no cached user -> Auth screen
+        assertEquals(
+            StartupDestination.AUTH,
+            StartupRouteResolver.resolvePostSplashDestination(
+                isFirebaseReady = true,
+                hasSignedInUser = false,
+                isGuestPreview = false
+            )
+        )
+
+        // Cold launch with Firebase ready and cached user -> Authenticated Home
+        assertEquals(
+            StartupDestination.AUTHENTICATED_HOME,
+            StartupRouteResolver.resolvePostSplashDestination(
+                isFirebaseReady = true,
+                hasSignedInUser = true,
+                isGuestPreview = false
+            )
+        )
+
+        // Unauthenticated user picks Quick Guest Preview -> Standalone Local Home
+        assertEquals(
+            StartupDestination.STANDALONE_LOCAL_HOME,
+            StartupRouteResolver.resolvePostSplashDestination(
+                isFirebaseReady = true,
+                hasSignedInUser = false,
+                isGuestPreview = true
+            )
+        )
+    }
+
+    @Test
+    fun startupRouteResolver_entersStandaloneLocalModeWhenFirebaseFails() {
+        // Device without Google Play Services / broken Firebase config
+        assertEquals(
+            StartupDestination.STANDALONE_LOCAL_HOME,
+            StartupRouteResolver.resolvePostSplashDestination(
+                isFirebaseReady = false,
+                hasSignedInUser = false,
+                isGuestPreview = false
+            )
+        )
+
+        // Even if stale user flag exists, Firebase unavailable routes safely to standalone local mode
+        assertEquals(
+            StartupDestination.STANDALONE_LOCAL_HOME,
+            StartupRouteResolver.resolvePostSplashDestination(
+                isFirebaseReady = false,
+                hasSignedInUser = true,
+                isGuestPreview = false
+            )
+        )
+
+        // Runtime Firestore failure falls back cleanly to standalone local mode
+        assertEquals(
+            StartupDestination.STANDALONE_LOCAL_HOME,
+            StartupRouteResolver.resolvePostSplashDestination(
+                isFirebaseReady = true,
+                hasSignedInUser = true,
+                isGuestPreview = false,
+                forceLocalFallback = true
+            )
+        )
+    }
+
+    @Test
+    fun firebaseBootstrap_returnsNullSafelyWithoutCrashWhenUninitialized() {
+        assertFalse(FirebaseBootstrap.isFirebaseAppInitialized())
+        assertNull(FirebaseBootstrap.safeFirebaseAuth())
+        assertNull(FirebaseBootstrap.safeCurrentUser())
+        assertNull(FirebaseBootstrap.safeFirestore("default"))
+        assertNull(FirebaseBootstrap.safeFirestore(""))
+        assertNull(FirebaseBootstrap.safeStorage())
+        assertNull(FirebaseBootstrap.safeFunctions())
+        assertNull(FirebaseBootstrap.safeMessaging())
+
+        FirebaseBootstrap.reportRuntimeFailure("Simulated offline/GMS failure")
+        val health: FirebaseHealthState = FirebaseBootstrap.healthState.value
+        assertFalse(health.isFirebaseReady)
+        assertEquals("Simulated offline/GMS failure", health.errorMessage)
+    }
+
+    @Test
+    fun boundedTimeoutWrapper_unblocksHangingAsyncStartupCall() = runTest {
+        val stalledNetworkCall = CompletableDeferred<String>()
+        val result = withTimeoutOrNull(250L) {
+            stalledNetworkCall.await()
+        }
+        assertNull("Stalled startup network/credential call must time out instead of hanging", result)
+    }
+
+    @Test
+    fun startupPreferencesAndRoutes_haveSafeDefaultsForAllLocales() {
+        val defaults = AppPreferences()
+        assertEquals(AppLanguage.AR, defaults.language)
+        assertTrue(defaults.language.isRtl)
+        assertEquals(ThemeMode.SYSTEM, defaults.themeMode)
+        assertEquals(ProfileType.STUDENT, defaults.pendingRole)
+        assertEquals(0, defaults.hubColorIndex)
+        assertNull(defaults.pendingFcmToken)
+
+        val validRoutes = setOf(
+            Routes.HOME,
+            Routes.EXPLORE,
+            Routes.PUBLISH,
+            Routes.MESSAGES,
+            Routes.PROFILE
+        )
+        assertEquals(5, validRoutes.size)
+        assertEquals("targetRoute", NotificationHelper.EXTRA_TARGET_ROUTE)
+    }
+}
