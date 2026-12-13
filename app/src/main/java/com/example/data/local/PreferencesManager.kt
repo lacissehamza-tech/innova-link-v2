@@ -28,6 +28,7 @@ data class AppPreferences(
     val biometricEnabled: Boolean = false,
     val aiConsentGranted: Boolean = false,
     val analyticsOptIn: Boolean = false,
+    val pendingDisplayName: String = "",
     val pendingRole: ProfileType = ProfileType.STUDENT,
     val pendingUniversity: String = "Abbas Laghrour University, Khenchela",
     val pendingSpecialization: String = "Computer Science & AI",
@@ -42,6 +43,7 @@ class PreferencesManager(private val context: Context) {
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val AI_CONSENT = booleanPreferencesKey("ai_consent")
         val ANALYTICS_OPT_IN = booleanPreferencesKey("analytics_opt_in")
+        val PENDING_DISPLAY_NAME = stringPreferencesKey("pending_display_name")
         val PENDING_ROLE = stringPreferencesKey("pending_role")
         val PENDING_UNIVERSITY = stringPreferencesKey("pending_university")
         val PENDING_SPECIALIZATION = stringPreferencesKey("pending_specialization")
@@ -66,6 +68,7 @@ class PreferencesManager(private val context: Context) {
                 biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false,
                 aiConsentGranted = prefs[Keys.AI_CONSENT] ?: false,
                 analyticsOptIn = prefs[Keys.ANALYTICS_OPT_IN] ?: false,
+                pendingDisplayName = prefs[Keys.PENDING_DISPLAY_NAME] ?: "",
                 pendingRole = ProfileType.safeValueOf(prefs[Keys.PENDING_ROLE]),
                 pendingUniversity = prefs[Keys.PENDING_UNIVERSITY] ?: "Abbas Laghrour University, Khenchela",
                 pendingSpecialization = prefs[Keys.PENDING_SPECIALIZATION] ?: "Computer Science & AI",
@@ -105,11 +108,26 @@ class PreferencesManager(private val context: Context) {
         }
     }
 
-    suspend fun saveRegistrationSetup(role: ProfileType, university: String, specialization: String) {
+    suspend fun saveRegistrationSetup(
+        displayName: String = "",
+        role: ProfileType,
+        university: String,
+        specialization: String
+    ) {
         context.dataStore.edit {
+            it[Keys.PENDING_DISPLAY_NAME] = displayName.trim().take(80)
             it[Keys.PENDING_ROLE] = role.name
             it[Keys.PENDING_UNIVERSITY] = university.trim()
             it[Keys.PENDING_SPECIALIZATION] = specialization.trim()
+        }
+    }
+
+    suspend fun clearPendingRegistrationSetup() {
+        context.dataStore.edit {
+            it.remove(Keys.PENDING_DISPLAY_NAME)
+            it.remove(Keys.PENDING_ROLE)
+            it.remove(Keys.PENDING_UNIVERSITY)
+            it.remove(Keys.PENDING_SPECIALIZATION)
         }
     }
 }

@@ -4,6 +4,7 @@ import com.example.core.i18n.AppLanguage
 import com.example.core.i18n.ArabicStrings
 import com.example.core.i18n.EnglishStrings
 import com.example.core.i18n.FrenchStrings
+import com.example.core.i18n.authAccountStringsFor
 import com.example.core.i18n.stringsFor
 import com.example.core.security.HashUtils
 import com.example.core.security.SecurityHashUtils
@@ -24,6 +25,7 @@ import com.example.data.model.SubscriptionTier
 import com.example.data.model.ThemeMode
 import com.example.data.model.VaultProject
 import com.example.data.model.VerificationRequest
+import com.example.data.remote.EmailAuthValidator
 import com.example.ui.components.HubMenuDestination
 import com.example.ui.components.HubMenuPalette
 import com.google.firebase.Timestamp
@@ -324,5 +326,46 @@ class InnovaUnitTests {
         assertEquals("publish", vaultLink.targetRoute)
         assertEquals("vault_123", vaultLink.vaultId)
         assertEquals("call_1", vaultLink.callId)
+    }
+
+    @Test
+    fun emailAuthValidator_validatesNameEmailPasswordsAndStringsAcrossAllLocales() {
+        assertTrue(EmailAuthValidator.isValidEmail("innovator@univ-khenchela.dz"))
+        assertFalse(EmailAuthValidator.isValidEmail("invalid-email"))
+        assertFalse(EmailAuthValidator.isValidPassword("12345"))
+        assertTrue(EmailAuthValidator.isValidPassword("secret123"))
+        assertFalse(EmailAuthValidator.isValidDisplayName("A"))
+        assertTrue(EmailAuthValidator.isValidDisplayName("Amira Benali"))
+
+        AppLanguage.entries.forEach { lang ->
+            val s = authAccountStringsFor(lang)
+            assertTrue(s.emailLabel.isNotBlank())
+            assertTrue(s.passwordLabel.isNotBlank())
+            assertTrue(s.signInEmailButton.isNotBlank())
+            assertTrue(s.registerEmailButton.isNotBlank())
+            assertTrue(s.sendResetEmailButton.isNotBlank())
+            assertTrue(s.biometricGateUnlockButton.isNotBlank())
+
+            assertEquals(
+                s.errorInvalidName,
+                EmailAuthValidator.validateRegistration("A", "a@b.dz", "123456", "123456", s)
+            )
+            assertEquals(
+                s.errorInvalidEmail,
+                EmailAuthValidator.validateRegistration("Amira", "bad", "123456", "123456", s)
+            )
+            assertEquals(
+                s.errorWeakPassword,
+                EmailAuthValidator.validateRegistration("Amira", "a@b.dz", "123", "123", s)
+            )
+            assertEquals(
+                s.errorPasswordMismatch,
+                EmailAuthValidator.validateRegistration("Amira", "a@b.dz", "123456", "654321", s)
+            )
+            assertNull(
+                EmailAuthValidator.validateRegistration("Amira Benali", "amira@univ.dz", "123456", "123456", s)
+            )
+            assertNull(EmailAuthValidator.validateLogin("amira@univ.dz", "123456", s))
+        }
     }
 }

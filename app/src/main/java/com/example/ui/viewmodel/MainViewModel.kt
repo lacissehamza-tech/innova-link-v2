@@ -189,7 +189,9 @@ class MainViewModel(
             try {
                 val prefs = preferencesManager.preferencesFlow.first()
                 val result = repository.ensureUserProvisioned(firebaseUser, prefs)
-                if (result.isFailure) {
+                if (result.isSuccess) {
+                    preferencesManager.clearPendingRegistrationSetup()
+                } else {
                     val msg = result.exceptionOrNull()?.localizedMessage ?: "Profile sync deferred"
                     Log.w(TAG, "Profile provisioning warning (continuing offline/cached): $msg")
                     _statusMessages.tryEmit(msg)
@@ -616,8 +618,24 @@ class MainViewModel(
         onCreated: (String) -> Unit
     ) {
         viewModelScope.launch {
+            if (type == "PRIVATE" && otherMemberUids.size == 1) {
+                val otherUid = otherMemberUids.first()
+                val existing = (conversations.value as? UiState.Success)?.data?.firstOrNull { conv ->
+                    conv.type == "PRIVATE" &&
+                        otherUid in conv.memberUids &&
+                        currentUserId in conv.memberUids
+                }
+                if (existing != null) {
+                    _selectedConversationId.value = existing.id
+                    onCreated(existing.id)
+                    return@launch
+                }
+            }
             val user = (userAccount.value as? UiState.Success)?.data
-            val myName = user?.displayName ?: firebaseUser.displayName ?: "Innovator"
+            val myName = user?.displayName
+                ?: firebaseUser.displayName?.takeIf { it.isNotBlank() }
+                ?: firebaseUser.email?.substringBefore("@")
+                ?: "Innovator"
             val res = repository.createConversation(
                 title = title,
                 type = type,

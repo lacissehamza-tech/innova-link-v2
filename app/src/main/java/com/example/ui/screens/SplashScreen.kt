@@ -57,11 +57,10 @@ import androidx.compose.ui.unit.sp
 import com.example.core.i18n.LocalAppStrings
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DarkBackground
-import com.example.ui.theme.DeepViolet
 import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.InnovaGradients
+import com.example.ui.theme.EmeraldBrand
+import com.example.ui.theme.EmeraldBrandLight
 import com.example.ui.theme.InnovaLogoMark
-import com.example.ui.theme.SpaceGroteskFontFamily
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -137,24 +136,24 @@ fun SplashScreen(onFinished: () -> Unit) {
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        ElectricBlue.copy(alpha = 0.34f),
-                        DeepViolet.copy(alpha = 0.22f),
+                        EmeraldBrand.copy(alpha = 0.26f),
+                        ElectricBlue.copy(alpha = 0.22f),
                         DarkBackground
                     )
                 )
             ),
         contentAlignment = Alignment.Center
     ) {
-        // Futuristic orbital tech rings in background
+        // Sleek orbital rings in Emerald Green & Crystal Blue
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width * 0.5f, size.height * 0.46f)
             val baseR = size.minDimension * 0.28f
             drawCircle(
                 brush = Brush.sweepGradient(
                     listOf(
-                        ElectricBlue.copy(alpha = 0.35f),
+                        EmeraldBrandLight.copy(alpha = 0.34f),
                         Color.Transparent,
-                        CyanAccent.copy(alpha = 0.35f),
+                        ElectricBlue.copy(alpha = 0.36f),
                         Color.Transparent
                     ),
                     center = center
@@ -164,7 +163,7 @@ fun SplashScreen(onFinished: () -> Unit) {
                 style = Stroke(width = 1.5.dp.toPx())
             )
             drawCircle(
-                color = DeepViolet.copy(alpha = 0.22f),
+                color = EmeraldBrand.copy(alpha = 0.20f),
                 radius = baseR * 1.38f,
                 center = center,
                 style = Stroke(width = 1.dp.toPx())
@@ -175,7 +174,7 @@ fun SplashScreen(onFinished: () -> Unit) {
                 center.y + (baseR * 1.38f * kotlin.math.sin(rad)).toFloat()
             )
             drawCircle(
-                color = CyanAccent.copy(alpha = 0.85f),
+                color = EmeraldBrandLight.copy(alpha = 0.85f),
                 radius = 4.dp.toPx(),
                 center = sat
             )
@@ -188,41 +187,32 @@ fun SplashScreen(onFinished: () -> Unit) {
                 .padding(32.dp)
                 .scale(logoScale.value)
         ) {
-            InnovaLogoMark(size = 148.dp, animatePulse = true)
+            InnovaLogoMark(
+                size = 188.dp,
+                animatePulse = true,
+                showWordmark = true
+            )
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            Text(
-                text = strings.brandName,
-                style = TextStyle(
-                    brush = InnovaGradients.PrimaryVivid,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 3.5.sp
-                ),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.alpha(contentAlpha.value)
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
             AnimatedVisibility(
                 visible = showSubtitle,
-                enter = fadeIn(tween(450)) + slideInVertically(tween(450)) { it / 3 }
+                enter = fadeIn(tween(450)) + slideInVertically(tween(450)) { it / 3 },
+                modifier = Modifier.alpha(contentAlpha.value)
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = strings.brandTagline,
                         style = MaterialTheme.typography.titleSmall,
-                        color = CyanAccent,
+                        color = EmeraldBrandLight,
+                        fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = strings.splashSubtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.74f),
+                        color = Color.White.copy(alpha = 0.76f),
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(26.dp))
@@ -231,7 +221,7 @@ fun SplashScreen(onFinished: () -> Unit) {
                             .width(136.dp)
                             .height(3.dp)
                             .clip(RoundedCornerShape(50)),
-                        color = CyanAccent,
+                        color = EmeraldBrandLight,
                         trackColor = Color.White.copy(alpha = 0.14f)
                     )
                 }

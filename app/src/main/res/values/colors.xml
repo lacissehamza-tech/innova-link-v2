@@ -7,5 +7,7 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
-    <color name="innova_splash_bg">#FF050814</color>
+    <color name="innova_splash_bg">#FF050D12</color>
+    <color name="innova_emerald">#FF00A850</color>
+    <color name="innova_crystal_blue">#FF006EE6</color>
 </resources>

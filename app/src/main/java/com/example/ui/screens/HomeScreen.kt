@@ -188,23 +188,29 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (isDark) InnovaGradients.GlassBorderDark else InnovaGradients.GlassBorderLight
-                            )
-                        ) {
-                            Box(modifier = Modifier.padding(6.dp)) {
-                                InnovaLogoMark(size = 32.dp, animatePulse = true)
-                            }
-                        }
+                        InnovaLogoMark(
+                            size = 40.dp,
+                            animatePulse = false,
+                            showWordmark = false
+                        )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = strings.brandName,
+                                    text = androidx.compose.ui.text.buildAnnotatedString {
+                                        append("INNOVA ")
+                                        pushStyle(
+                                            androidx.compose.ui.text.SpanStyle(
+                                                color = if (isDark) {
+                                                    com.example.ui.theme.EmeraldBrandLight
+                                                } else {
+                                                    com.example.ui.theme.EmeraldBrand
+                                                }
+                                            )
+                                        )
+                                        append("LINK")
+                                        pop()
+                                    },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )

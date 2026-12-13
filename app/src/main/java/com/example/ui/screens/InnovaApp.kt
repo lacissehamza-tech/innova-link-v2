@@ -18,17 +18,23 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MarkEmailUnread
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -45,11 +51,13 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -70,8 +78,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -84,8 +94,11 @@ import androidx.navigation.compose.rememberNavController
 import android.util.Log
 import com.example.R
 import com.example.core.i18n.AppStrings
+import com.example.core.i18n.LocalAppLanguage
 import com.example.core.i18n.LocalAppStrings
+import com.example.core.i18n.authAccountStringsFor
 import com.example.core.network.NetworkMonitor
+import com.example.core.security.BiometricHelper
 import com.example.core.security.FirebaseBootstrap
 import com.example.core.security.StartupDestination
 import com.example.core.security.StartupRouteResolver
@@ -96,16 +109,25 @@ import com.example.data.model.NotificationDeepLink
 import com.example.data.model.ThemeMode
 import com.example.data.model.UiState
 import com.example.data.remote.InnovaRepository
+import com.example.data.remote.isEmailPasswordProviderUser
+import com.example.data.remote.reloadAndCheckEmailVerified
+import com.example.data.remote.sendEmailVerificationLink
+import com.example.data.remote.signOutUser
 import com.example.ui.components.Hub3DCarouselOverlay
 import com.example.ui.components.HubMenuDestination
 import com.example.ui.components.HubMenuPalette
 import com.example.ui.components.SignatureHubButton
+import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DarkSurface
 import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.ErrorStateBanner
+import com.example.ui.theme.GlassCard
+import com.example.ui.theme.GradientActionButton
 import com.example.ui.theme.InnovaAmbientBackdrop
 import com.example.ui.theme.InnovaGradients
 import com.example.ui.theme.InnovaLinkTheme
+import com.example.ui.theme.InnovaLogoMark
 import com.example.ui.theme.LightSurface
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.OfflineStatusBanner
@@ -165,6 +187,8 @@ fun InnovaLinkRootApp(
     var isGuestPreview by remember { mutableStateOf(false) }
     var forceLocalFallback by remember { mutableStateOf(false) }
     var explicitAuthRequested by remember { mutableStateOf(false) }
+    var enteredAuthFlow by remember { mutableStateOf(false) }
+    var biometricUnlocked by remember(currentUser?.uid) { mutableStateOf(enteredAuthFlow) }
 
     LaunchedEffect(Unit) {
         if (!healthState.isFirebaseReady) {
@@ -186,6 +210,8 @@ fun InnovaLinkRootApp(
                     isGuestPreview = false
                     forceLocalFallback = false
                     explicitAuthRequested = false
+                } else {
+                    biometricUnlocked = false
                 }
             }
             runCatching { auth.addAuthStateListener(listener) }
@@ -211,6 +237,7 @@ fun InnovaLinkRootApp(
                 }
             )
         } else {
+            val requiresBiometric = prefs.biometricEnabled && BiometricHelper.isBiometricAvailable(context)
             val destination = if (explicitAuthRequested && currentUser == null) {
                 StartupDestination.AUTH
             } else {
@@ -218,7 +245,9 @@ fun InnovaLinkRootApp(
                     isFirebaseReady = healthState.isFirebaseReady,
                     hasSignedInUser = currentUser != null,
                     isGuestPreview = isGuestPreview,
-                    forceLocalFallback = forceLocalFallback
+                    forceLocalFallback = forceLocalFallback,
+                    requiresBiometricUnlock = requiresBiometric,
+                    isBiometricUnlocked = biometricUnlocked || enteredAuthFlow
                 )
             }
 
@@ -230,6 +259,7 @@ fun InnovaLinkRootApp(
                             FirebaseBootstrap.initialize(context, null)
                             isGuestPreview = false
                             forceLocalFallback = false
+                            enteredAuthFlow = true
                             explicitAuthRequested = true
                         }
                     )
@@ -237,12 +267,17 @@ fun InnovaLinkRootApp(
 
                 StartupDestination.AUTH,
                 StartupDestination.SPLASH -> {
+                    LaunchedEffect(Unit) {
+                        enteredAuthFlow = true
+                    }
                     AuthScreen(
                         preferencesManager = preferencesManager,
                         isFirebaseReady = healthState.isFirebaseReady,
                         isOnline = isOnline,
                         firebaseError = healthState.errorMessage,
                         onAuthSuccess = {
+                            enteredAuthFlow = true
+                            biometricUnlocked = true
                             isGuestPreview = false
                             forceLocalFallback = false
                             explicitAuthRequested = false
@@ -255,6 +290,27 @@ fun InnovaLinkRootApp(
                     )
                 }
 
+                StartupDestination.BIOMETRIC_LOCK -> {
+                    val user = currentUser
+                    if (user == null) {
+                        LaunchedEffect(Unit) {
+                            enteredAuthFlow = true
+                            explicitAuthRequested = true
+                        }
+                    } else {
+                        BiometricLockGateScreen(
+                            firebaseUser = user,
+                            onUnlocked = { biometricUnlocked = true },
+                            onSignOutSwitchAccount = {
+                                biometricUnlocked = false
+                                enteredAuthFlow = true
+                                explicitAuthRequested = true
+                                currentUser = null
+                            }
+                        )
+                    }
+                }
+
                 StartupDestination.AUTHENTICATED_HOME -> {
                     val user = currentUser
                     if (user == null) {
@@ -264,6 +320,8 @@ fun InnovaLinkRootApp(
                             isOnline = isOnline,
                             firebaseError = healthState.errorMessage,
                             onAuthSuccess = {
+                                enteredAuthFlow = true
+                                biometricUnlocked = true
                                 isGuestPreview = false
                                 forceLocalFallback = false
                                 explicitAuthRequested = false
@@ -281,6 +339,12 @@ fun InnovaLinkRootApp(
                                 preferencesManager = preferencesManager,
                                 deepLink = deepLink,
                                 onConsumeDeepLink = onConsumeDeepLink,
+                                onSignedOut = {
+                                    biometricUnlocked = false
+                                    enteredAuthFlow = true
+                                    explicitAuthRequested = true
+                                    currentUser = null
+                                },
                                 onCloudUnavailableFallback = { reason ->
                                     FirebaseBootstrap.reportRuntimeFailure(reason)
                                     forceLocalFallback = true
@@ -295,11 +359,131 @@ fun InnovaLinkRootApp(
 }
 
 @Composable
+private fun BiometricLockGateScreen(
+    firebaseUser: FirebaseUser,
+    onUnlocked: () -> Unit,
+    onSignOutSwitchAccount: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val strings = LocalAppStrings.current
+    val currentLang = LocalAppLanguage.current
+    val authStrings = remember(currentLang) { authAccountStringsFor(currentLang) }
+    val credentialManager = remember(context) { runCatching { CredentialManager.create(context) }.getOrNull() }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    fun launchPrompt() {
+        errorMessage = null
+        BiometricHelper.authenticate(
+            context = context,
+            title = strings.biometricPromptTitle,
+            subtitle = authStrings.biometricGateSubtitle,
+            negativeButtonText = strings.cancelText,
+            onSuccess = onUnlocked,
+            onError = { err -> errorMessage = err }
+        )
+    }
+
+    LaunchedEffect(firebaseUser.uid) {
+        launchPrompt()
+    }
+
+    InnovaAmbientBackdrop {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            GlassCard(
+                modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
+                elevatedGlow = true
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    InnovaLogoMark(size = 112.dp, animatePulse = true, showWordmark = true)
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = authStrings.biometricGateTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = firebaseUser.displayName?.takeIf { it.isNotBlank() }
+                            ?: firebaseUser.email
+                            ?: authStrings.biometricGateSubtitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = CyanAccent,
+                        textAlign = TextAlign.Center
+                    )
+                    if (!firebaseUser.email.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = firebaseUser.email!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = authStrings.biometricGateSubtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    if (errorMessage != null) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        ErrorStateBanner(message = errorMessage!!, onRetry = ::launchPrompt)
+                    }
+                    Spacer(modifier = Modifier.height(18.dp))
+                    GradientActionButton(
+                        text = authStrings.biometricGateUnlockButton,
+                        onClick = ::launchPrompt,
+                        leadingIcon = {
+                            Icon(Icons.Filled.Fingerprint, contentDescription = null, tint = Color.White)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("biometric_gate_unlock_button")
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            signOutUser(
+                                credentialManager = credentialManager,
+                                scope = scope,
+                                onSignOutComplete = onSignOutSwitchAccount
+                            )
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("biometric_gate_switch_account_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(authStrings.biometricGateSwitchAccountButton, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AuthenticatedInnovaShell(
     firebaseUser: FirebaseUser,
     preferencesManager: PreferencesManager,
     deepLink: NotificationDeepLink? = null,
     onConsumeDeepLink: () -> Unit = {},
+    onSignedOut: () -> Unit = {},
     onCloudUnavailableFallback: (String) -> Unit = {}
 ) {
     val uid = firebaseUser.uid
@@ -423,6 +607,20 @@ private fun AuthenticatedInnovaShell(
             }
             navigateToTab(safeRoute)
             onConsumeDeepLink()
+        }
+    }
+
+    val currentLang = LocalAppLanguage.current
+    val authStrings = remember(currentLang) { authAccountStringsFor(currentLang) }
+    val isEmailPasswordUser = remember(uid) { isEmailPasswordProviderUser(firebaseUser) }
+    var isEmailVerified by remember(uid) { mutableStateOf(firebaseUser.isEmailVerified) }
+    var verifyBannerDismissed by remember(uid) { mutableStateOf(false) }
+
+    LaunchedEffect(uid) {
+        if (isEmailPasswordUser && !isEmailVerified) {
+            reloadAndCheckEmailVerified(firebaseUser).onSuccess { verified ->
+                isEmailVerified = verified
+            }
         }
     }
 
@@ -602,6 +800,78 @@ private fun AuthenticatedInnovaShell(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                             )
                         }
+                        if (isEmailPasswordUser && !isEmailVerified && !verifyBannerDismissed) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = AmberWarning.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    .testTag("email_verification_banner")
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                            Icon(Icons.Filled.MarkEmailUnread, contentDescription = null, tint = AmberWarning)
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Column {
+                                                Text(
+                                                    text = authStrings.emailVerifyPromptTitle,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = authStrings.emailVerifyPromptBody,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        TextButton(onClick = { verifyBannerDismissed = true }) {
+                                            Text(strings.closeText, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        TextButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    val res = sendEmailVerificationLink(firebaseUser)
+                                                    snackbarHostState.showSnackbar(
+                                                        if (res.isSuccess) authStrings.verificationLinkResent
+                                                        else (res.exceptionOrNull()?.localizedMessage ?: authStrings.errorNetworkUnavailable)
+                                                    )
+                                                }
+                                            }
+                                        ) {
+                                            Text(authStrings.resendVerificationButton)
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    val res = reloadAndCheckEmailVerified(firebaseUser)
+                                                    val verified = res.getOrDefault(false)
+                                                    isEmailVerified = verified
+                                                    snackbarHostState.showSnackbar(
+                                                        if (verified) authStrings.verificationConfirmedMsg
+                                                        else authStrings.verificationStillPendingMsg
+                                                    )
+                                                }
+                                            }
+                                        ) {
+                                            Text(authStrings.refreshVerificationButton)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Box(modifier = Modifier.weight(1f)) {
                             NavHost(
                                 navController = navController,
@@ -728,6 +998,9 @@ private fun AuthenticatedInnovaShell(
                                 composable(Routes.PROFILE) {
                                     ProfileScreen(
                                         currentUserId = uid,
+                                        userEmail = firebaseUser.email.orEmpty(),
+                                        isEmailVerified = isEmailVerified,
+                                        isEmailPasswordAccount = isEmailPasswordUser,
                                         preferences = preferences,
                                         isUploadingMedia = isUploadingMedia,
                                         isAdmin = isAdmin,
@@ -757,7 +1030,21 @@ private fun AuthenticatedInnovaShell(
                                         onSubmitSubscriptionUpgrade = mainViewModel::submitSubscriptionUpgrade,
                                         onReviewSubscriptionRequest = mainViewModel::reviewSubscriptionRequest,
                                         onDeleteAccount = mainViewModel::deleteAccount,
-                                        onSignedOut = { /* AuthStateListener handles returning to AuthScreen */ },
+                                        onResendEmailVerification = { onResult ->
+                                            scope.launch {
+                                                val res = sendEmailVerificationLink(firebaseUser)
+                                                onResult(res.isSuccess, res.exceptionOrNull()?.localizedMessage)
+                                            }
+                                        },
+                                        onRefreshEmailVerification = { onResult ->
+                                            scope.launch {
+                                                val res = reloadAndCheckEmailVerified(firebaseUser)
+                                                val verified = res.getOrDefault(false)
+                                                isEmailVerified = verified
+                                                onResult(verified, res.exceptionOrNull()?.localizedMessage)
+                                            }
+                                        },
+                                        onSignedOut = onSignedOut,
                                         onNotifySnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                                     )
                                 }

@@ -4,6 +4,6 @@
         <item name="android:windowBackground">@color/innova_splash_bg</item>
         <item name="android:windowSplashScreenBackground">@color/innova_splash_bg</item>
         <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_round</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">@color/innova_splash_bg</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/white</item>
     </style>
 </resources>

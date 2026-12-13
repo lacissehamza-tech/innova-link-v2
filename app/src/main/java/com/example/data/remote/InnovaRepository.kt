@@ -83,7 +83,7 @@ class InnovaRepository(
 
     private fun requireUserId(): String {
         return auth?.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+            ?: throw IllegalStateException("User must be signed in before accessing Firestore.")
     }
 
     private fun <T> Flow<T>.logAndRethrowFirestoreError(
@@ -395,6 +395,7 @@ class InnovaRepository(
                 val userRef = db.collection("users").document(uid)
                 val snap = userRef.get().await()
             val displayName = firebaseUser.displayName?.takeIf { it.isNotBlank() }?.take(80)
+                ?: prefs.pendingDisplayName.takeIf { it.isNotBlank() }?.take(80)
                 ?: firebaseUser.email?.substringBefore("@")?.take(80)
                 ?: "Innovator"
 
@@ -1324,6 +1325,28 @@ class InnovaRepository(
         val docRef = db.collection("conversations").document()
         return try {
             val allMembers = (memberUids + uid).distinct().take(20)
+            if (type == "PRIVATE" && allMembers.size == 2) {
+                val otherUid = allMembers.firstOrNull { it != uid }
+                if (!otherUid.isNullOrBlank()) {
+                    val existingId = withTimeoutOrNull(STARTUP_SYNC_TIMEOUT_MS) {
+                        runCatching {
+                            val existingSnap = db.collection("conversations")
+                                .whereArrayContains("memberUids", uid)
+                                .get()
+                                .await()
+                            existingSnap.toObjects(Conversation::class.java)
+                                .firstOrNull { conv ->
+                                    conv.type == "PRIVATE" &&
+                                        conv.memberUids.size == 2 &&
+                                        otherUid in conv.memberUids
+                                }?.id
+                        }.getOrNull()
+                    }
+                    if (!existingId.isNullOrBlank()) {
+                        return Result.success(existingId)
+                    }
+                }
+            }
             docRef.set(
                 mapOf(
                     "title" to title.trim().ifEmpty { "Innovation Chat" }.take(120),

@@ -4,8 +4,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -14,9 +20,11 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -60,6 +68,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -68,13 +77,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,7 +112,10 @@ import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.LightSurface
 import com.example.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 object HubMenuPalette {
     val InnovationAccents: List<Color> = listOf(
@@ -141,82 +165,449 @@ fun SignatureHubButton(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
-    val isDark = LocalIsDarkTheme.current
-    val targetAccent = HubMenuPalette.colorAt(colorIndex)
-    val nextAccent = HubMenuPalette.colorAt(colorIndex + 1)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
 
-    val animatedAccent by animateColorAsState(
-        targetValue = targetAccent,
-        animationSpec = tween(durationMillis = 420),
-        label = "hub_accent_color"
-    )
-    val animatedSecondary by animateColorAsState(
-        targetValue = nextAccent,
-        animationSpec = tween(durationMillis = 420),
-        label = "hub_secondary_color"
+    val paletteTint = HubMenuPalette.colorAt(colorIndex)
+    val animatedTint by animateColorAsState(
+        targetValue = lerp(Color(0xFF0A6BFF), paletteTint, 0.24f),
+        animationSpec = tween(durationMillis = 480),
+        label = "cosmic_orb_tint"
     )
     val buttonScale by animateFloatAsState(
-        targetValue = if (isMenuOpen) 1.07f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "hub_btn_scale"
+        targetValue = when {
+            isPressed -> 0.92f
+            isMenuOpen -> 1.08f
+            else -> 1f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "cosmic_orb_scale"
     )
-    val iconRotation by animateFloatAsState(
-        targetValue = if (isMenuOpen) 45f else (colorIndex % 4) * 18f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "hub_icon_rotation"
+    val interactionGlow by animateFloatAsState(
+        targetValue = when {
+            isPressed -> 1f
+            isMenuOpen -> 0.80f
+            else -> 0f
+        },
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "cosmic_orb_glow"
     )
 
-    val gradientBrush = Brush.linearGradient(
-        colors = listOf(animatedAccent, animatedSecondary)
+    // Continuous lightweight animations read strictly in graphicsLayer/Canvas draw phase (zero recomposition per frame)
+    val cosmicTransition = rememberInfiniteTransition(label = "cosmic_orb_loop")
+    val orbitPhaseState = cosmicTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 14000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "cosmic_orbit_phase"
+    )
+    val pulsePhaseState = cosmicTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "cosmic_pulse_phase"
     )
 
-    Surface(
-        onClick = onClick,
+    val sphereClipPath = remember { Path() }
+
+    Box(
         modifier = modifier
             .size(54.dp)
-            .graphicsLayer {
-                scaleX = buttonScale
-                scaleY = buttonScale
-            }
-            .shadow(
-                elevation = 14.dp,
-                shape = CircleShape,
-                ambientColor = animatedAccent.copy(alpha = 0.55f),
-                spotColor = animatedAccent.copy(alpha = 0.65f)
+            .semantics { contentDescription = strings.hubButtonLabel }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = false, radius = 28.dp, color = Color(0xFF38BDF8)),
+                role = Role.Button,
+                onClick = onClick
             )
             .testTag("hub_menu_button"),
-        shape = CircleShape,
-        color = if (isDark) DarkSurface.copy(alpha = 0.96f) else LightSurface.copy(alpha = 0.98f),
-        border = BorderStroke(
-            width = 2.dp,
-            brush = gradientBrush
-        )
+        contentAlignment = Alignment.Center
     ) {
-        Box(
+        Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            animatedAccent.copy(alpha = if (isDark) 0.34f else 0.18f),
-                            animatedSecondary.copy(alpha = if (isDark) 0.12f else 0.06f)
-                        )
+                .graphicsLayer {
+                    val pulse = pulsePhaseState.value
+                    scaleX = buttonScale
+                    scaleY = buttonScale
+                    // Subtle hover/float displacement inside graphicsLayer so touch bounds never jitter
+                    translationY = ((pulse - 0.5f) * 2.6.dp.toPx()) * (1f - interactionGlow * 0.4f)
+                }
+        ) {
+            val phase = orbitPhaseState.value
+            val pulse = pulsePhaseState.value
+            val glowBoost = interactionGlow
+
+            val cx = size.width * 0.5f
+            val cy = size.height * 0.5f
+            val center = Offset(cx, cy)
+            val maxR = size.minDimension * 0.5f
+            val sphereR = maxR * 0.62f
+
+            val deepBlue = Color(0xFF0052CC)
+            val brightAzure = lerp(Color(0xFF2196FF), animatedTint, 0.30f)
+            val cyanCore = Color(0xFF67E8F9)
+            val emeraldWhisper = Color(0xFF10B981)
+            val emeraldGlow = Color(0xFF34D399)
+
+            // 1. Soft Ambient Outer Halo (Deep Cosmic Blue with subtle Emerald edge whisper)
+            val auraR = maxR * (0.94f + 0.05f * pulse + 0.05f * glowBoost)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to brightAzure.copy(alpha = 0.42f + 0.24f * glowBoost + 0.08f * pulse),
+                        0.55f to deepBlue.copy(alpha = 0.24f + 0.16f * glowBoost),
+                        0.82f to emeraldWhisper.copy(alpha = 0.10f + 0.10f * glowBoost + 0.04f * pulse),
+                        1.0f to Color.Transparent
+                    ),
+                    center = center,
+                    radius = auraR
+                ),
+                radius = auraR,
+                center = center
+            )
+
+            // Orbital geometry definitions (tilted 3D planetary ellipses)
+            val tilt1 = -25f
+            val rx1 = maxR * 0.92f
+            val ry1 = maxR * 0.32f
+            val orbit1AngleA = (phase * 2.0 * PI)
+            val orbit1AngleB = orbit1AngleA + PI
+
+            val tilt2 = 33f
+            val rx2 = maxR * 0.85f
+            val ry2 = maxR * 0.27f
+            val orbit2AngleA = (-phase * 2.0 * PI) + 1.15
+            val orbit2AngleB = orbit2AngleA + PI
+
+            // 2. Back Halves of Tilted Planetary Rings (drawn BEHIND the 3D sphere for true depth)
+            drawCosmicOrbitArc(
+                center = center,
+                rx = rx1,
+                ry = ry1,
+                tiltDegrees = tilt1,
+                startAngle = 180f,
+                sweepAngle = 180f,
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        brightAzure.copy(alpha = 0.18f),
+                        cyanCore.copy(alpha = 0.32f + 0.18f * glowBoost),
+                        emeraldGlow.copy(alpha = 0.18f)
                     )
                 ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Hub,
-                contentDescription = strings.hubButtonLabel,
-                tint = animatedAccent,
-                modifier = Modifier
-                    .size(26.dp)
-                    .graphicsLayer {
-                        rotationZ = iconRotation
-                    }
+                strokeWidth = 1.15.dp.toPx()
+            )
+            drawCosmicOrbitArc(
+                center = center,
+                rx = rx2,
+                ry = ry2,
+                tiltDegrees = tilt2,
+                startAngle = 180f,
+                sweepAngle = 180f,
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        emeraldGlow.copy(alpha = 0.16f),
+                        brightAzure.copy(alpha = 0.26f + 0.15f * glowBoost),
+                        cyanCore.copy(alpha = 0.18f)
+                    )
+                ),
+                strokeWidth = 0.95.dp.toPx()
+            )
+
+            // Back-half orbiting particles (sin < 0 -> behind sphere)
+            drawOrbitalParticleIfHalf(
+                center = center, rx = rx1, ry = ry1, tiltDegrees = tilt1,
+                angleRad = orbit1AngleA, drawFrontHalf = false,
+                particleColor = cyanCore, glowBoost = glowBoost
+            )
+            drawOrbitalParticleIfHalf(
+                center = center, rx = rx1, ry = ry1, tiltDegrees = tilt1,
+                angleRad = orbit1AngleB, drawFrontHalf = false,
+                particleColor = emeraldGlow, glowBoost = glowBoost
+            )
+            drawOrbitalParticleIfHalf(
+                center = center, rx = rx2, ry = ry2, tiltDegrees = tilt2,
+                angleRad = orbit2AngleA, drawFrontHalf = false,
+                particleColor = Color(0xFF93C5FD), glowBoost = glowBoost
+            )
+            drawOrbitalParticleIfHalf(
+                center = center, rx = rx2, ry = ry2, tiltDegrees = tilt2,
+                angleRad = orbit2AngleB, drawFrontHalf = false,
+                particleColor = cyanCore, glowBoost = glowBoost
+            )
+
+            // 3. Central 3D Volumetric Cosmic Sphere (clipped strictly to sphere circle)
+            sphereClipPath.reset()
+            sphereClipPath.addOval(
+                Rect(
+                    left = cx - sphereR,
+                    top = cy - sphereR,
+                    right = cx + sphereR,
+                    bottom = cy + sphereR
+                )
+            )
+            clipPath(sphereClipPath) {
+                // Volumetric off-center 3D sphere gradient (upper-left illumination -> deep cosmic shadow limb)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.00f to lerp(Color(0xFFA5F3FC), Color.White, 0.25f + 0.30f * glowBoost),
+                            0.24f to brightAzure,
+                            0.58f to deepBlue,
+                            0.84f to Color(0xFF041D56),
+                            1.00f to Color(0xFF020C28)
+                        ),
+                        center = Offset(cx - sphereR * 0.30f, cy - sphereR * 0.34f),
+                        radius = sphereR * 1.46f
+                    ),
+                    radius = sphereR,
+                    center = center
+                )
+
+                // Internal cosmic energy core pulse
+                val innerCoreR = sphereR * (0.48f + 0.08f * pulse + 0.10f * glowBoost)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            cyanCore.copy(alpha = 0.38f + 0.28f * glowBoost + 0.14f * pulse),
+                            brightAzure.copy(alpha = 0.14f),
+                            Color.Transparent
+                        ),
+                        center = Offset(cx + sphereR * 0.04f, cy + sphereR * 0.05f),
+                        radius = innerCoreR
+                    ),
+                    radius = innerCoreR,
+                    center = Offset(cx + sphereR * 0.04f, cy + sphereR * 0.05f)
+                )
+
+                // Internal swirling plasma arcs (rotates gently with orbit phase)
+                rotate(degrees = phase * 360f, pivot = center) {
+                    drawArc(
+                        brush = Brush.sweepGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                cyanCore.copy(alpha = 0.42f + 0.22f * glowBoost),
+                                emeraldGlow.copy(alpha = 0.24f),
+                                Color.Transparent
+                            ),
+                            center = center
+                        ),
+                        startAngle = 15f,
+                        sweepAngle = 140f,
+                        useCenter = false,
+                        topLeft = Offset(cx - sphereR * 0.66f, cy - sphereR * 0.66f),
+                        size = Size(sphereR * 1.32f, sphereR * 1.32f),
+                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    drawArc(
+                        brush = Brush.sweepGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0xFF60A5FA).copy(alpha = 0.36f + 0.20f * glowBoost),
+                                Color.Transparent
+                            ),
+                            center = center
+                        ),
+                        startAngle = 200f,
+                        sweepAngle = 115f,
+                        useCenter = false,
+                        topLeft = Offset(cx - sphereR * 0.44f, cy - sphereR * 0.44f),
+                        size = Size(sphereR * 0.88f, sphereR * 0.88f),
+                        style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+
+                // Subtle emerald ambient bounce light along lower-right rim
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            emeraldGlow.copy(alpha = 0.34f + 0.14f * pulse + 0.18f * glowBoost),
+                            Color.Transparent
+                        ),
+                        center = Offset(cx + sphereR * 0.44f, cy + sphereR * 0.42f),
+                        radius = sphereR * 0.88f
+                    ),
+                    radius = sphereR * 0.88f,
+                    center = Offset(cx + sphereR * 0.44f, cy + sphereR * 0.42f)
+                )
+
+                // Translucent glossy glass top dome specular reflection
+                rotate(degrees = -30f, pivot = Offset(cx - sphereR * 0.28f, cy - sphereR * 0.36f)) {
+                    drawOval(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.56f + 0.16f * glowBoost),
+                                Color.White.copy(alpha = 0.08f),
+                                Color.Transparent
+                            )
+                        ),
+                        topLeft = Offset(cx - sphereR * 0.58f, cy - sphereR * 0.72f),
+                        size = Size(sphereR * 0.76f, sphereR * 0.42f)
+                    )
+                }
+
+                // Crisp micro specular glint on glass surface
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.82f + 0.14f * glowBoost),
+                    radius = sphereR * 0.10f,
+                    center = Offset(cx - sphereR * 0.36f, cy - sphereR * 0.40f)
+                )
+            }
+
+            // Glass Fresnel Sphere Rim
+            drawCircle(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.68f + 0.18f * glowBoost),
+                        cyanCore.copy(alpha = 0.38f + 0.22f * glowBoost),
+                        emeraldGlow.copy(alpha = 0.44f + 0.18f * glowBoost)
+                    )
+                ),
+                radius = sphereR - 0.5.dp.toPx(),
+                center = center,
+                style = Stroke(width = 1.15.dp.toPx())
+            )
+
+            // 4. Front Halves of Tilted Planetary Rings (drawn IN FRONT of the 3D sphere)
+            drawCosmicOrbitArc(
+                center = center,
+                rx = rx1,
+                ry = ry1,
+                tiltDegrees = tilt1,
+                startAngle = 0f,
+                sweepAngle = 180f,
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        brightAzure.copy(alpha = 0.62f + 0.22f * glowBoost),
+                        cyanCore.copy(alpha = 0.88f + 0.12f * glowBoost),
+                        emeraldGlow.copy(alpha = 0.66f + 0.20f * glowBoost)
+                    )
+                ),
+                strokeWidth = 1.35.dp.toPx()
+            )
+            drawCosmicOrbitArc(
+                center = center,
+                rx = rx2,
+                ry = ry2,
+                tiltDegrees = tilt2,
+                startAngle = 0f,
+                sweepAngle = 180f,
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        emeraldGlow.copy(alpha = 0.52f + 0.22f * glowBoost),
+                        cyanCore.copy(alpha = 0.76f + 0.18f * glowBoost),
+                        brightAzure.copy(alpha = 0.62f + 0.22f * glowBoost)
+                    )
+                ),
+                strokeWidth = 1.10.dp.toPx()
+            )
+
+            // Front-half orbiting particles (sin >= 0 -> in front of sphere with radiant bloom)
+            drawOrbitalParticleIfHalf(
+                center = center, rx = rx1, ry = ry1, tiltDegrees = tilt1,
+                angleRad = orbit1AngleA, drawFrontHalf = true,
+                particleColor = cyanCore, glowBoost = glowBoost
+            )
+            drawOrbitalParticleIfHalf(
+                center = center, rx = rx1, ry = ry1, tiltDegrees = tilt1,
+                angleRad = orbit1AngleB, drawFrontHalf = true,
+                particleColor = emeraldGlow, glowBoost = glowBoost
+            )
+            drawOrbitalParticleIfHalf(
+                center = center, rx = rx2, ry = ry2, tiltDegrees = tilt2,
+                angleRad = orbit2AngleA, drawFrontHalf = true,
+                particleColor = Color(0xFF93C5FD), glowBoost = glowBoost
+            )
+            drawOrbitalParticleIfHalf(
+                center = center, rx = rx2, ry = ry2, tiltDegrees = tilt2,
+                angleRad = orbit2AngleB, drawFrontHalf = true,
+                particleColor = cyanCore, glowBoost = glowBoost
             )
         }
     }
+}
+
+private fun DrawScope.drawCosmicOrbitArc(
+    center: Offset,
+    rx: Float,
+    ry: Float,
+    tiltDegrees: Float,
+    startAngle: Float,
+    sweepAngle: Float,
+    brush: Brush,
+    strokeWidth: Float
+) {
+    rotate(degrees = tiltDegrees, pivot = center) {
+        drawArc(
+            brush = brush,
+            startAngle = startAngle,
+            sweepAngle = sweepAngle,
+            useCenter = false,
+            topLeft = Offset(center.x - rx, center.y - ry),
+            size = Size(rx * 2f, ry * 2f),
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+        )
+    }
+}
+
+private fun DrawScope.drawOrbitalParticleIfHalf(
+    center: Offset,
+    rx: Float,
+    ry: Float,
+    tiltDegrees: Float,
+    angleRad: Double,
+    drawFrontHalf: Boolean,
+    particleColor: Color,
+    glowBoost: Float
+) {
+    val sinTheta = sin(angleRad).toFloat()
+    val isFront = sinTheta >= 0f
+    if (isFront != drawFrontHalf) return
+
+    val cosTheta = cos(angleRad).toFloat()
+    val localX = rx * cosTheta
+    val localY = ry * sinTheta
+
+    val tiltRad = tiltDegrees * (PI / 180.0)
+    val cosTilt = cos(tiltRad).toFloat()
+    val sinTilt = sin(tiltRad).toFloat()
+
+    val pos = Offset(
+        x = center.x + (localX * cosTilt - localY * sinTilt),
+        y = center.y + (localX * sinTilt + localY * cosTilt)
+    )
+
+    val depthScale = if (isFront) 1f else 0.72f
+    val haloRadius = (3.4.dp.toPx() + 0.9.dp.toPx() * glowBoost) * depthScale
+    val coreRadius = (1.35.dp.toPx() + 0.25.dp.toPx() * glowBoost) * depthScale
+    val baseAlpha = if (isFront) 0.92f else 0.45f
+
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                particleColor.copy(alpha = (0.72f + 0.24f * glowBoost) * baseAlpha),
+                Color.Transparent
+            ),
+            center = pos,
+            radius = haloRadius
+        ),
+        radius = haloRadius,
+        center = pos
+    )
+    drawCircle(
+        color = Color.White.copy(alpha = baseAlpha),
+        radius = coreRadius,
+        center = pos
+    )
 }
 
 @Composable

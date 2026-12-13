@@ -139,14 +139,22 @@ fun MessagesScreen(
     val conversations = (conversationsState as? UiState.Success)?.data ?: emptyList()
     val activeConversation = conversations.firstOrNull { it.id == selectedConversationId }
 
+    val publicProfiles = (publicProfilesState as? UiState.Success)?.data ?: emptyList()
+
     var showNewChatSheet by remember { mutableStateOf(false) }
 
     if (activeConversation != null) {
         BackHandler { onSelectConversation(null) }
+        val activeDisplayTitle = resolveConversationDisplayTitle(
+            conversation = activeConversation,
+            currentUserId = currentUserId,
+            publicProfiles = publicProfiles
+        )
         ChatThreadView(
             currentUserId = currentUserId,
             isUploadingMedia = isUploadingMedia,
             conversation = activeConversation,
+            displayTitle = activeDisplayTitle,
             messagesState = messagesState,
             callSessionsState = callSessionsState,
             onBack = { onSelectConversation(null) },
@@ -208,6 +216,11 @@ fun MessagesScreen(
                             }
                         } else {
                             items(conversationsState.data, key = { it.id }) { conv ->
+                                val displayTitle = resolveConversationDisplayTitle(
+                                    conversation = conv,
+                                    currentUserId = currentUserId,
+                                    publicProfiles = publicProfiles
+                                )
                                 GlassCard(
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = { onSelectConversation(conv.id) }
@@ -224,7 +237,7 @@ fun MessagesScreen(
                                                 Icon(Icons.Filled.Group, contentDescription = null, tint = CyanAccent)
                                             }
                                         } else {
-                                            AvatarBadge(initials = conv.title)
+                                            AvatarBadge(initials = displayTitle)
                                         }
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -234,7 +247,7 @@ fun MessagesScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
-                                                    text = conv.title,
+                                                    text = displayTitle,
                                                     style = MaterialTheme.typography.titleMedium,
                                                     fontWeight = FontWeight.Bold
                                                 )
@@ -347,12 +360,30 @@ fun MessagesScreen(
     }
 }
 
+private fun resolveConversationDisplayTitle(
+    conversation: Conversation,
+    currentUserId: String,
+    publicProfiles: List<PublicProfile>
+): String {
+    if (conversation.type != "PRIVATE") return conversation.title
+    val otherUid = conversation.memberUids.firstOrNull { it != currentUserId } ?: return conversation.title
+    publicProfiles.firstOrNull { it.userId == otherUid }?.displayName
+        ?.takeIf { it.isNotBlank() }
+        ?.let { return it }
+    val otherIdx = conversation.memberUids.indexOf(otherUid)
+    if (otherIdx in conversation.memberNames.indices) {
+        conversation.memberNames[otherIdx].takeIf { it.isNotBlank() }?.let { return it }
+    }
+    return conversation.title
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatThreadView(
     currentUserId: String,
     isUploadingMedia: Boolean,
     conversation: Conversation,
+    displayTitle: String,
     messagesState: UiState<List<ChatMessage>>,
     callSessionsState: UiState<List<CallSession>>,
     onBack: () -> Unit,
@@ -528,10 +559,10 @@ private fun ChatThreadView(
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backText)
                 }
-                AvatarBadge(initials = conversation.title, size = 38.dp)
+                AvatarBadge(initials = displayTitle, size = 38.dp)
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(conversation.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(displayTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(strings.messagesOnline, style = MaterialTheme.typography.labelSmall, color = EmeraldSuccess)
                 }
                 IconButton(

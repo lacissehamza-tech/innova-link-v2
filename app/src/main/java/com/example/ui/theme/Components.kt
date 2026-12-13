@@ -111,18 +111,18 @@ fun InnovaAmbientBackdrop(
                     radius = w * 0.72f
                 )
 
-                // Deep Violet orb (mid-end)
-                val violetCenter = Offset(w * (0.88f - 0.10f * t), h * (0.34f + 0.06f * t))
+                // Emerald Green orb (mid-end)
+                val emeraldCenter = Offset(w * (0.88f - 0.10f * t), h * (0.34f + 0.06f * t))
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            DeepViolet.copy(alpha = if (isDark) 0.22f else 0.10f),
+                            EmeraldBrand.copy(alpha = if (isDark) 0.20f else 0.10f),
                             Color.Transparent
                         ),
-                        center = violetCenter,
+                        center = emeraldCenter,
                         radius = w * 0.68f
                     ),
-                    center = violetCenter,
+                    center = emeraldCenter,
                     radius = w * 0.68f
                 )
 
@@ -298,13 +298,13 @@ fun GradientActionButton(
                 )
                 .drawBehind {
                     if (enabled && !isLoading) {
-                        // Top 3D gloss rim
+                        // Softened 3D glass rim
                         drawRoundRect(
                             brush = Brush.verticalGradient(
-                                listOf(Color.White.copy(alpha = 0.28f), Color.Transparent)
+                                listOf(Color.White.copy(alpha = 0.18f), Color.Transparent)
                             ),
                             cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
-                            size = size.copy(height = size.height * 0.45f)
+                            size = size.copy(height = size.height * 0.42f)
                         )
                         // Subtle moving sheen highlight
                         val sheenX = size.width * shimmerOffset
@@ -312,7 +312,7 @@ fun GradientActionButton(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    Color.White.copy(alpha = 0.16f),
+                                    Color.White.copy(alpha = 0.11f),
                                     Color.Transparent
                                 ),
                                 startX = sheenX - size.width * 0.25f,
@@ -392,51 +392,44 @@ fun NeonIconContainer(
 fun InnovaLogoMark(
     modifier: Modifier = Modifier,
     size: Dp = 64.dp,
-    animatePulse: Boolean = true
+    animatePulse: Boolean = true,
+    showWordmark: Boolean = size >= 72.dp
 ) {
     val transition = rememberInfiniteTransition(label = "logo_pulse")
     val glowAlpha by transition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0.90f,
+        initialValue = 0.35f,
+        targetValue = 0.65f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = FastOutSlowInEasing),
+            animation = tween(2200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "glow_alpha"
     )
-    val effectiveAlpha = if (animatePulse) glowAlpha else 0.65f
-    val logoShape = RoundedCornerShape(percent = 24)
+    val effectiveAlpha = if (animatePulse) glowAlpha else 0.40f
+    val logoShape = RoundedCornerShape(percent = 22)
+    val innerPad = if (size >= 80.dp) 6.dp else 3.dp
+    val resId = if (showWordmark) R.drawable.innova_link_logo else R.drawable.innova_link_fg
 
     Box(
         modifier = modifier
             .size(size)
             .shadow(
-                elevation = if (size >= 80.dp) 14.dp else 6.dp,
+                elevation = if (size >= 80.dp) 12.dp else 4.dp,
                 shape = logoShape,
-                ambientColor = ElectricBlue.copy(alpha = 0.40f * effectiveAlpha),
-                spotColor = CyanAccent.copy(alpha = 0.45f * effectiveAlpha)
+                ambientColor = EmeraldBrand.copy(alpha = 0.28f * effectiveAlpha),
+                spotColor = ElectricBlue.copy(alpha = 0.32f * effectiveAlpha)
             )
             .clip(logoShape)
-            .border(
-                width = if (size >= 80.dp) 1.5.dp else 1.dp,
-                brush = Brush.linearGradient(
-                    listOf(
-                        CyanAccent.copy(alpha = effectiveAlpha),
-                        ElectricBlue.copy(alpha = 0.75f),
-                        DeepViolet.copy(alpha = 0.65f)
-                    )
-                ),
-                shape = logoShape
-            ),
+            .background(Color.White),
         contentAlignment = Alignment.Center
     ) {
         Image(
-            painter = painterResource(id = R.drawable.innova_link_logo),
+            painter = painterResource(id = resId),
             contentDescription = LocalAppStrings.current.brandName,
-            contentScale = ContentScale.Crop,
+            contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()
-                .clip(logoShape)
+                .padding(innerPad)
         )
     }
 }

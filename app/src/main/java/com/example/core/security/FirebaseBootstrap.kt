@@ -27,6 +27,7 @@ data class FirebaseHealthState(
 enum class StartupDestination {
     SPLASH,
     AUTH,
+    BIOMETRIC_LOCK,
     AUTHENTICATED_HOME,
     STANDALONE_LOCAL_HOME
 }
@@ -39,7 +40,9 @@ object StartupRouteResolver {
         isFirebaseReady: Boolean,
         hasSignedInUser: Boolean,
         isGuestPreview: Boolean,
-        forceLocalFallback: Boolean = false
+        forceLocalFallback: Boolean = false,
+        requiresBiometricUnlock: Boolean = false,
+        isBiometricUnlocked: Boolean = true
     ): StartupDestination {
         if (forceLocalFallback || isGuestPreview) {
             return StartupDestination.STANDALONE_LOCAL_HOME
@@ -48,10 +51,13 @@ object StartupRouteResolver {
             // Firebase unavailable on device -> enter standalone local mode cleanly instead of hanging.
             return StartupDestination.STANDALONE_LOCAL_HOME
         }
-        return if (hasSignedInUser) {
-            StartupDestination.AUTHENTICATED_HOME
+        if (!hasSignedInUser) {
+            return StartupDestination.AUTH
+        }
+        return if (requiresBiometricUnlock && !isBiometricUnlocked) {
+            StartupDestination.BIOMETRIC_LOCK
         } else {
-            StartupDestination.AUTH
+            StartupDestination.AUTHENTICATED_HOME
         }
     }
 }

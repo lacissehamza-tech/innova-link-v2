@@ -138,4 +138,43 @@ class StartupResilienceTests {
         assertEquals(5, validRoutes.size)
         assertEquals("targetRoute", NotificationHelper.EXTRA_TARGET_ROUTE)
     }
+
+    @Test
+    fun startupRouteResolver_gatesPersistedSessionWithBiometricLock() {
+        // Signed-in persisted user + biometric enabled + not yet unlocked -> BIOMETRIC_LOCK (never Guest Mode)
+        assertEquals(
+            StartupDestination.BIOMETRIC_LOCK,
+            StartupRouteResolver.resolvePostSplashDestination(
+                isFirebaseReady = true,
+                hasSignedInUser = true,
+                isGuestPreview = false,
+                requiresBiometricUnlock = true,
+                isBiometricUnlocked = false
+            )
+        )
+
+        // Signed-in persisted user + biometric unlocked -> AUTHENTICATED_HOME
+        assertEquals(
+            StartupDestination.AUTHENTICATED_HOME,
+            StartupRouteResolver.resolvePostSplashDestination(
+                isFirebaseReady = true,
+                hasSignedInUser = true,
+                isGuestPreview = false,
+                requiresBiometricUnlock = true,
+                isBiometricUnlocked = true
+            )
+        )
+
+        // Unauthenticated user stays on AUTH even if biometric preference is enabled
+        assertEquals(
+            StartupDestination.AUTH,
+            StartupRouteResolver.resolvePostSplashDestination(
+                isFirebaseReady = true,
+                hasSignedInUser = false,
+                isGuestPreview = false,
+                requiresBiometricUnlock = true,
+                isBiometricUnlocked = false
+            )
+        )
+    }
 }

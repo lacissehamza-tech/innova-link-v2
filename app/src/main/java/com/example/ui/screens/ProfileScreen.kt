@@ -81,6 +81,7 @@ import coil.compose.AsyncImage
 import com.example.core.i18n.AppLanguage
 import com.example.core.i18n.LocalAppLanguage
 import com.example.core.i18n.LocalAppStrings
+import com.example.core.i18n.authAccountStringsFor
 import com.example.core.security.BiometricHelper
 import com.example.core.storage.FirebaseStorageHelper
 import com.example.data.local.AppPreferences
@@ -131,6 +132,9 @@ import com.example.ui.theme.VerifiedBadge
 fun ProfileScreen(
     currentUserId: String = "",
     isGuestMode: Boolean = false,
+    userEmail: String = "",
+    isEmailVerified: Boolean = true,
+    isEmailPasswordAccount: Boolean = false,
     preferences: AppPreferences,
     isUploadingMedia: Boolean = false,
     isAdmin: Boolean = false,
@@ -183,11 +187,14 @@ fun ProfileScreen(
     onSubmitSubscriptionUpgrade: (requestedTier: SubscriptionTier, billingCycle: String, institutionName: String, notes: String, onDone: () -> Unit) -> Unit = { _, _, _, _, _ -> },
     onReviewSubscriptionRequest: (request: SubscriptionRequest, approved: Boolean, notes: String, onDone: () -> Unit) -> Unit = { _, _, _, _ -> },
     onDeleteAccount: (reauthRequiredMessage: String, onDeleted: () -> Unit) -> Unit = { _, _ -> },
+    onResendEmailVerification: (onResult: (Boolean, String?) -> Unit) -> Unit = { _ -> },
+    onRefreshEmailVerification: (onResult: (Boolean, String?) -> Unit) -> Unit = { _ -> },
     onSignedOut: () -> Unit,
     onNotifySnackbar: (String) -> Unit
 ) {
     val strings = LocalAppStrings.current
     val currentLanguage = LocalAppLanguage.current
+    val authStrings = remember(currentLanguage) { authAccountStringsFor(currentLanguage) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
@@ -283,11 +290,22 @@ fun ProfileScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Text(
-                    text = strings.profileTitle,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = strings.profileTitle,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    com.example.ui.theme.InnovaLogoMark(
+                        size = 36.dp,
+                        animatePulse = false,
+                        showWordmark = false
+                    )
+                }
             }
 
             when (userAccountState) {
@@ -333,6 +351,20 @@ fun ProfileScreen(
                                             text = specialization,
                                             style = MaterialTheme.typography.labelMedium,
                                             color = CyanAccent
+                                        )
+                                    }
+                                    val resolvedEmail = userEmail.ifBlank { account?.email.orEmpty() }
+                                    if (!isGuestMode && resolvedEmail.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = resolvedEmail,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        StatusPill(
+                                            text = if (isEmailVerified || !isEmailPasswordAccount) authStrings.emailVerifiedBadge else authStrings.emailUnverifiedBadge,
+                                            color = if (isEmailVerified || !isEmailPasswordAccount) EmeraldSuccess else AmberWarning
                                         )
                                     }
                                 }
@@ -463,6 +495,44 @@ fun ProfileScreen(
                             } else if (bio.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(bio, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            if (!isGuestMode && isEmailPasswordAccount && !isEmailVerified) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onResendEmailVerification { ok, err ->
+                                                onNotifySnackbar(if (ok) authStrings.verificationLinkResent else (err ?: authStrings.errorNetworkUnavailable))
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("profile_resend_email_verify_button")
+                                    ) {
+                                        Text(authStrings.resendVerificationButton, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            onRefreshEmailVerification { verified, err ->
+                                                onNotifySnackbar(
+                                                    when {
+                                                        verified -> authStrings.verificationConfirmedMsg
+                                                        err != null -> err
+                                                        else -> authStrings.verificationStillPendingMsg
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("profile_refresh_email_verify_button")
+                                    ) {
+                                        Text(authStrings.refreshVerificationButton, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
                             }
                         }
                     }
@@ -1077,11 +1147,15 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            NeonIconContainer(icon = Icons.Filled.Gavel, accent = ElectricBlue, contentDescription = null)
+                            com.example.ui.theme.InnovaLogoMark(
+                                size = 40.dp,
+                                animatePulse = false,
+                                showWordmark = false
+                            )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = strings.settingsPoliciesTitle,
+                                    text = "${strings.brandName} • ${strings.settingsPoliciesTitle}",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -1155,6 +1229,28 @@ fun ProfileScreen(
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    com.example.ui.theme.InnovaLogoMark(
+                        size = 132.dp,
+                        animatePulse = false,
+                        showWordmark = true
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = strings.brandTagline,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (com.example.ui.theme.LocalIsDarkTheme.current) {
+                            com.example.ui.theme.EmeraldBrandLight
+                        } else {
+                            com.example.ui.theme.EmeraldBrand
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Gavel, contentDescription = null, tint = ElectricBlue)
                     Spacer(modifier = Modifier.width(8.dp))
