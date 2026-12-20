@@ -12,20 +12,37 @@ service firebase.storage {
     }
 
     function isAdmin() {
-      return isSignedIn() && request.auth.token.admin == true;
+      return isSignedIn() && request.auth.token.get('admin', false) == true;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+             id.size() >= 1 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidFileName(name) {
+      return name is string &&
+             name.size() >= 1 &&
+             name.size() <= 200 &&
+             !name.matches('.*\\.\\..*');
     }
 
     function isAllowedImage() {
-      return request.resource.contentType != null &&
+      return request.resource != null &&
+             request.resource.contentType != null &&
              request.resource.contentType.matches('image/(jpeg|jpg|png|webp|gif)');
     }
 
     function isAllowedPdf() {
-      return request.resource.contentType == 'application/pdf';
+      return request.resource != null &&
+             request.resource.contentType == 'application/pdf';
     }
 
     function isAllowedAudio() {
-      return request.resource.contentType != null &&
+      return request.resource != null &&
+             request.resource.contentType != null &&
              request.resource.contentType.matches('audio/.*');
     }
 
@@ -35,54 +52,126 @@ service firebase.storage {
              request.resource.size <= maxBytes;
     }
 
+    function hasValidChatMemberMetadata(meta, uid) {
+      return meta != null &&
+             'memberUids' in meta &&
+             meta.memberUids is string &&
+             meta.memberUids.size() >= 3 &&
+             meta.memberUids.size() <= 3000 &&
+             meta.memberUids.matches('^\\|[a-zA-Z0-9_\\-]+(\\|[a-zA-Z0-9_\\-]+)*\\|$') &&
+             meta.memberUids.matches('.*\\|' + uid + '\\|.*');
+    }
+
     // 1. User avatars (max 5 MB, images only)
     match /users/{userId}/avatar/{fileName} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn() &&
-                      request.auth.uid == userId &&
-                      isAllowedImage() &&
-                      withinMaxSize(5 * 1024 * 1024);
-      allow delete: if isSignedIn() && request.auth.uid == userId;
+      allow read: if isSignedIn() && isValidId(userId) && isValidFileName(fileName);
+      allow create, update: if isSignedIn() &&
+                               isValidId(userId) &&
+                               isValidFileName(fileName) &&
+                               request.auth.uid == userId &&
+                               isAllowedImage() &&
+                               withinMaxSize(5 * 1024 * 1024);
+      allow delete: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidFileName(fileName) &&
+                       request.auth.uid == userId;
+    }
+
+    // 1B. User cover banners (max 8 MB, images only)
+    match /users/{userId}/cover/{fileName} {
+      allow read: if isSignedIn() && isValidId(userId) && isValidFileName(fileName);
+      allow create, update: if isSignedIn() &&
+                               isValidId(userId) &&
+                               isValidFileName(fileName) &&
+                               request.auth.uid == userId &&
+                               isAllowedImage() &&
+                               withinMaxSize(8 * 1024 * 1024);
+      allow delete: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidFileName(fileName) &&
+                       request.auth.uid == userId;
     }
 
     // 2. Academic verification documents (max 10 MB, image or PDF; strictly owner + admin readable)
     match /verifications/{userId}/{fileName} {
-      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
-      allow write: if isSignedIn() &&
-                      request.auth.uid == userId &&
-                      (isAllowedImage() || isAllowedPdf()) &&
-                      withinMaxSize(10 * 1024 * 1024);
-      allow delete: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow read: if isSignedIn() &&
+                     isValidId(userId) &&
+                     isValidFileName(fileName) &&
+                     (request.auth.uid == userId || isAdmin());
+      allow create, update: if isSignedIn() &&
+                               isValidId(userId) &&
+                               isValidFileName(fileName) &&
+                               request.auth.uid == userId &&
+                               (isAllowedImage() || isAllowedPdf()) &&
+                               withinMaxSize(10 * 1024 * 1024);
+      allow delete: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidFileName(fileName) &&
+                       (request.auth.uid == userId || isAdmin());
     }
 
-    // 3. Innovation Protection Vault attachments (max 20 MB, image, PDF, or .m4a audio; SDK reads scoped to owner; shared viewers use tokenized URLs)
+    // 3. Innovation Protection Vault attachments (max 20 MB, image, PDF, or .m4a audio; strictly owner-scoped)
+    // Note: App uses a named Firestore DB, so cross-service firestore.get() is not used here.
     match /vault_projects/{userId}/{fileName} {
-      allow read: if isSignedIn() && request.auth.uid == userId;
-      allow write: if isSignedIn() &&
-                      request.auth.uid == userId &&
-                      (isAllowedImage() || isAllowedPdf() || isAllowedAudio()) &&
-                      withinMaxSize(20 * 1024 * 1024);
-      allow delete: if isSignedIn() && request.auth.uid == userId;
+      allow read: if isSignedIn() &&
+                     isValidId(userId) &&
+                     isValidFileName(fileName) &&
+                     request.auth.uid == userId;
+      allow create, update: if isSignedIn() &&
+                               isValidId(userId) &&
+                               isValidFileName(fileName) &&
+                               request.auth.uid == userId &&
+                               (isAllowedImage() || isAllowedPdf() || isAllowedAudio()) &&
+                               withinMaxSize(20 * 1024 * 1024);
+      allow delete: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidFileName(fileName) &&
+                       request.auth.uid == userId;
     }
 
     // 4. Community feed post media & PDF attachments (max 15 MB)
     match /posts/{userId}/{fileName} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn() &&
-                      request.auth.uid == userId &&
-                      (isAllowedImage() || isAllowedPdf()) &&
-                      withinMaxSize(15 * 1024 * 1024);
-      allow delete: if isSignedIn() && request.auth.uid == userId;
+      allow read: if isSignedIn() && isValidId(userId) && isValidFileName(fileName);
+      allow create, update: if isSignedIn() &&
+                               isValidId(userId) &&
+                               isValidFileName(fileName) &&
+                               request.auth.uid == userId &&
+                               (isAllowedImage() || isAllowedPdf()) &&
+                               withinMaxSize(15 * 1024 * 1024);
+      allow delete: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidFileName(fileName) &&
+                       request.auth.uid == userId;
     }
 
-    // 5. Chat media, documents, and .m4a voice notes (max 20 MB)
+    // 5. Chat media, documents, and .m4a voice notes (max 20 MB; owner-uploaded, memberUids metadata-gated)
+    // Note: App uses a named Firestore DB, so cross-service firestore.get() is not guaranteed here.
+    // For strict server-verified member reads on named DBs, serve downloads via Cloud Functions Signed URLs.
     match /chats/{conversationId}/{userId}/{fileName} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn() &&
-                      request.auth.uid == userId &&
-                      (isAllowedImage() || isAllowedPdf() || isAllowedAudio()) &&
-                      withinMaxSize(20 * 1024 * 1024);
-      allow delete: if isSignedIn() && request.auth.uid == userId;
+      allow read: if isSignedIn() &&
+                     isValidId(conversationId) &&
+                     isValidId(userId) &&
+                     isValidFileName(fileName) &&
+                     (
+                       request.auth.uid == userId ||
+                       (
+                         resource != null &&
+                         hasValidChatMemberMetadata(resource.metadata, request.auth.uid)
+                       )
+                     );
+      allow create, update: if isSignedIn() &&
+                               isValidId(conversationId) &&
+                               isValidId(userId) &&
+                               isValidFileName(fileName) &&
+                               request.auth.uid == userId &&
+                               (isAllowedImage() || isAllowedPdf() || isAllowedAudio()) &&
+                               withinMaxSize(20 * 1024 * 1024) &&
+                               hasValidChatMemberMetadata(request.resource.metadata, request.auth.uid);
+      allow delete: if isSignedIn() &&
+                       isValidId(conversationId) &&
+                       isValidId(userId) &&
+                       isValidFileName(fileName) &&
+                       request.auth.uid == userId;
     }
   }
 }

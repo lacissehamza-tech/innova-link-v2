@@ -106,6 +106,35 @@ object SecurityHashUtils {
         return sha256Text(compositeInput)
     }
 
+    fun computeChainedVersionHash(
+        vaultId: String,
+        versionNumber: Int,
+        prevHashSha256: String,
+        title: String,
+        description: String,
+        attachmentHashes: List<String> = emptyList(),
+        attachmentNames: List<String> = emptyList()
+    ): String {
+        val textDigest = sha256Text(
+            listOf(title.trim(), description.trim()).joinToString("\n::VERSION::\n")
+        )
+        val attachDigest = sha256Text(
+            attachmentHashes.mapIndexed { index, h ->
+                val name = attachmentNames.getOrNull(index)?.trim().orEmpty()
+                "$name=$h"
+            }.joinToString("|")
+        )
+        val chainPayload = listOf(
+            "v2-chain",
+            vaultId.trim(),
+            versionNumber.toString(),
+            prevHashSha256.trim(),
+            textDigest,
+            attachDigest
+        ).joinToString("|")
+        return sha256Text(chainPayload)
+    }
+
     fun isValidSha256Hex(hash: String): Boolean =
         hash.length == 64 && hash.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
 

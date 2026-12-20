@@ -88,13 +88,16 @@ import com.example.data.local.VaultReceiptEntity
 import com.example.data.model.AccessLevel
 import com.example.data.model.ApprovedViewer
 import com.example.data.model.AttachmentType
+import com.example.data.model.AudiencePolicy
 import com.example.data.model.CallSession
 import com.example.data.model.CallStatus
 import com.example.data.model.ChatMessage
+import com.example.data.model.CollaborationApplicant
 import com.example.data.model.CollaborationRequest
 import com.example.data.model.CommunityPost
 import com.example.data.model.Conversation
 import com.example.data.model.Institution
+import com.example.data.model.InstitutionDiscussion
 import com.example.data.model.InstitutionType
 import com.example.data.model.PostComment
 import com.example.data.model.ProfileType
@@ -224,11 +227,18 @@ fun GuestPreviewShell(
 
     var exploreInitialTab by remember { mutableIntStateOf(0) }
     var exploreTabTrigger by remember { mutableIntStateOf(0) }
+    var exploreSearchQuery by remember { mutableStateOf("") }
+    var exploreSearchTrigger by remember { mutableIntStateOf(0) }
     var publishInitialMode by remember { mutableIntStateOf(1) }
     var publishModeTrigger by remember { mutableIntStateOf(0) }
     var showAiSheet by remember { mutableStateOf(false) }
     var aiInitialDraft by remember { mutableStateOf("") }
     var showHubMenu by remember { mutableStateOf(false) }
+
+    var collabApplicantsMap by remember { mutableStateOf<Map<String, List<CollaborationApplicant>>>(emptyMap()) }
+    var selectedCollabIdForReview by remember { mutableStateOf<String?>(null) }
+    var instDiscussionsMap by remember { mutableStateOf<Map<String, List<InstitutionDiscussion>>>(emptyMap()) }
+    var selectedInstIdForDiscussion by remember { mutableStateOf<String?>(null) }
 
     fun navigateToTab(route: String) {
         navController.navigate(route) {
@@ -437,6 +447,21 @@ fun GuestPreviewShell(
                                             exploreTabTrigger += 1
                                             navigateToTab(Routes.EXPLORE)
                                         },
+                                        onOpenProfile = { targetUid ->
+                                            if (targetUid == GUEST_PREVIEW_UID) navigateToTab(Routes.PROFILE)
+                                            else {
+                                                exploreInitialTab = 2
+                                                exploreTabTrigger += 1
+                                                navigateToTab(Routes.EXPLORE)
+                                            }
+                                        },
+                                        onOpenHashtag = { tag ->
+                                            exploreSearchQuery = tag
+                                            exploreSearchTrigger += 1
+                                            exploreInitialTab = 0
+                                            exploreTabTrigger += 1
+                                            navigateToTab(Routes.EXPLORE)
+                                        },
                                         onToggleLike = { target ->
                                             posts = posts.map { p ->
                                                 if (p.id != target.id) p
@@ -454,7 +479,7 @@ fun GuestPreviewShell(
                                             }
                                         },
                                         onSelectPostForComments = { selectedPostId = it },
-                                        onAddComment = { postId, text, onDone ->
+                                        onAddComment = { postId, text, _, _, onDone ->
                                             val clean = text.trim()
                                             if (clean.isNotEmpty()) {
                                                 val comment = PostComment(
@@ -499,6 +524,8 @@ fun GuestPreviewShell(
                                         currentUserId = GUEST_PREVIEW_UID,
                                         initialTab = exploreInitialTab,
                                         tabTrigger = exploreTabTrigger,
+                                        initialSearchQuery = exploreSearchQuery,
+                                        searchTrigger = exploreSearchTrigger,
                                         postsState = UiState.Success(posts),
                                         commentsState = UiState.Success(
                                             selectedPostId?.let { commentsMap[it] } ?: emptyList()
@@ -506,6 +533,16 @@ fun GuestPreviewShell(
                                         profilesState = UiState.Success(publicProfiles),
                                         collaborationsState = UiState.Success(collaborations),
                                         institutionsState = UiState.Success(institutions),
+                                        selectedCollabApplicants = UiState.Success(
+                                            selectedCollabIdForReview?.let { collabApplicantsMap[it] } ?: emptyList()
+                                        ),
+                                        selectedInstitutionDiscussions = UiState.Success(
+                                            selectedInstIdForDiscussion?.let { instDiscussionsMap[it] } ?: emptyList()
+                                        ),
+                                        onOpenHashtag = { tag ->
+                                            exploreSearchQuery = tag
+                                            exploreSearchTrigger += 1
+                                        },
                                         onToggleFollowProfile = { target ->
                                             publicProfiles = publicProfiles.map { p ->
                                                 if (p.userId != target.userId) p
@@ -516,13 +553,48 @@ fun GuestPreviewShell(
                                                 }
                                             }
                                         },
-                                        onApplyCollaboration = { collabId ->
+                                        onApplyCollaboration = { collabId, msg, onDone ->
                                             collaborations = collaborations.map { c ->
                                                 if (c.id == collabId && GUEST_PREVIEW_UID !in c.applicantUids) {
                                                     c.copy(applicantUids = c.applicantUids + GUEST_PREVIEW_UID)
                                                 } else c
                                             }
+                                            val app = CollaborationApplicant(
+                                                id = GUEST_PREVIEW_UID,
+                                                collabId = collabId,
+                                                applicantUid = GUEST_PREVIEW_UID,
+                                                applicantName = guestAccount.displayName,
+                                                applicantRole = guestAccount.profileType,
+                                                message = msg
+                                            )
+                                            collabApplicantsMap = collabApplicantsMap + (collabId to ((collabApplicantsMap[collabId] ?: emptyList()) + app))
                                             notifyLocal(strings.exploreAppliedCollab)
+                                            onDone()
+                                        },
+                                        onSelectCollabForApplicants = { selectedCollabIdForReview = it },
+                                        onReviewCollabApplicant = { collabId, applicantUid, _, status, onDone ->
+                                            val list = collabApplicantsMap[collabId] ?: emptyList()
+                                            collabApplicantsMap = collabApplicantsMap + (collabId to list.map {
+                                                if (it.applicantUid == applicantUid) it.copy(status = status) else it
+                                            })
+                                            onDone()
+                                        },
+                                        onSelectInstitutionForDiscussion = { selectedInstIdForDiscussion = it },
+                                        onPostInstitutionDiscussion = { instId, text, onDone ->
+                                            val entry = InstitutionDiscussion(
+                                                id = "idisc_${UUID.randomUUID()}",
+                                                institutionId = instId,
+                                                authorId = GUEST_PREVIEW_UID,
+                                                authorName = guestAccount.displayName,
+                                                authorRole = guestAccount.profileType,
+                                                text = text.trim(),
+                                                createdAt = Timestamp.now()
+                                            )
+                                            instDiscussionsMap = instDiscussionsMap + (instId to (listOf(entry) + (instDiscussionsMap[instId] ?: emptyList())))
+                                            onDone()
+                                        },
+                                        onDeleteInstitutionDiscussion = { instId, msgId ->
+                                            instDiscussionsMap = instDiscussionsMap + (instId to (instDiscussionsMap[instId] ?: emptyList()).filterNot { it.id == msgId })
                                         },
                                         onToggleFollowInstitution = { inst ->
                                             institutions = institutions.map { i ->
@@ -535,6 +607,10 @@ fun GuestPreviewShell(
                                             }
                                         },
                                         onStartChatWithProfile = { profile ->
+                                            if (!profile.allowMessages) {
+                                                notifyLocal(strings.exploreMessagesDisabled)
+                                                return@ExploreScreen
+                                            }
                                             val conv = Conversation(
                                                 id = "guest_conv_${profile.userId}",
                                                 title = profile.displayName,
@@ -561,7 +637,7 @@ fun GuestPreviewShell(
                                             }
                                         },
                                         onSelectPostForComments = { selectedPostId = it },
-                                        onAddComment = { postId, text, onDone ->
+                                        onAddComment = { postId, text, _, _, onDone ->
                                             val clean = text.trim()
                                             if (clean.isNotEmpty()) {
                                                 val comment = PostComment(
@@ -631,6 +707,15 @@ fun GuestPreviewShell(
                                             approvedViewersMap = approvedViewersMap + (vaultId to current.filterNot { it.viewerUid == viewerUid })
                                             onDone()
                                         },
+                                        onVerifyVault = { query, cb ->
+                                            val clean = query.trim().lowercase()
+                                            val found = vaultProjects.firstOrNull {
+                                                it.referenceCode.lowercase() == clean ||
+                                                    it.effectiveHash.lowercase() == clean ||
+                                                    it.latestVersionHash.lowercase() == clean
+                                            }
+                                            cb(found)
+                                        },
                                         onDraftChange = { t, d, c ->
                                             draftTitle = t
                                             draftDescription = d
@@ -661,7 +746,7 @@ fun GuestPreviewShell(
                                             draftDescription = ""
                                             onSuccess()
                                         },
-                                        onCreateVaultProject = { ctx, title, description, category, accessLevel, sharedInsts, attachments, disclaimerAccepted, onCreated ->
+                                        onCreateVaultProject = { ctx, title, description, category, accessLevel, sharedInsts, coInventors, ndaRequired, attachments, disclaimerAccepted, onCreated ->
                                             scope.launch {
                                                 val ref = HashUtils.generateVaultReferenceCode()
                                                 val hashes = SecurityHashUtils.computeAttachmentHashes(ctx, attachments.map { it.uri })
@@ -688,6 +773,9 @@ fun GuestPreviewShell(
                                                     accessLevel = accessLevel.name,
                                                     sharedInstitutionIds = sharedInsts.map { it.id },
                                                     sharedInstitutionNames = sharedInsts.map { it.name },
+                                                    coInventorUids = coInventors.map { it.userId },
+                                                    coInventorNames = coInventors.map { it.displayName },
+                                                    ndaRequired = ndaRequired,
                                                     attachmentNames = names,
                                                     attachmentUrls = attachments.map { it.uri.toString() },
                                                     attachmentHashes = hashes,
@@ -716,7 +804,9 @@ fun GuestPreviewShell(
                                                         userId = GUEST_PREVIEW_UID,
                                                         title = strings.vaultCertificateTitle,
                                                         body = "${proj.title} ($ref)",
-                                                        type = "VAULT"
+                                                        type = "VAULT",
+                                                        targetRoute = Routes.PUBLISH,
+                                                        targetId = proj.id
                                                     )
                                                 )
                                                 draftTitle = ""
@@ -853,6 +943,8 @@ fun GuestPreviewShell(
                                         isUploadingMedia = false,
                                         isAdmin = false,
                                         userAccountState = UiState.Success(guestAccount),
+                                        postsState = UiState.Success(posts),
+                                        collaborationsState = UiState.Success(collaborations),
                                         vaultProjectsState = UiState.Success(vaultProjects),
                                         institutionsState = UiState.Success(institutions),
                                         publicProfilesState = UiState.Success(publicProfiles),
@@ -868,16 +960,39 @@ fun GuestPreviewShell(
                                         onAnalyticsOptInChanged = { optIn -> scope.launch { preferencesManager.setAnalyticsOptIn(optIn) } },
                                         onPrivacyPublicChanged = { v -> guestAccount = guestAccount.copy(privacyPublicProfile = v) },
                                         onPrivacyMessagesChanged = { v -> guestAccount = guestAccount.copy(privacyAllowMessages = v) },
-                                        onSaveProfile = { _, displayName, profileType, university, specialization, bio, skillsRaw, interestsRaw, photoUrl, _, pub, allowMsg, aiConsent, analytics, bioLock, lang, onSaved ->
+                                        onShowEmailChanged = { v -> guestAccount = guestAccount.copy(showEmailOnProfile = v) },
+                                        onShowPublicVaultChanged = { v -> guestAccount = guestAccount.copy(showPublicVault = v) },
+                                        onShowCareerTimelineChanged = { v -> guestAccount = guestAccount.copy(showCareerTimeline = v) },
+                                        onShowOnlineStatusChanged = { v -> guestAccount = guestAccount.copy(showOnlineStatus = v) },
+                                        onWhoCanMessageChanged = { p -> guestAccount = guestAccount.copy(whoCanMessage = p.name) },
+                                        onWhoCanMentionChanged = { p -> guestAccount = guestAccount.copy(whoCanMention = p.name) },
+                                        onSaveFullProfile = { _, displayName, username, profileType, university, specialization, bio, city, country, spokenLanguages, availabilityStatus, skillsRaw, interestsRaw, experience, education, externalLinks, photoUrl, coverUrl, _, _, pub, allowMsg, aiConsent, analytics, bioLock, showEmail, showPubVault, showTimeline, showOnline, whoMsg, whoMention, lang, onSaved ->
                                             guestAccount = guestAccount.copy(
                                                 displayName = displayName.trim().ifBlank { guestAccount.displayName },
+                                                username = username.trim(),
                                                 profileType = profileType.name,
                                                 university = university.trim(),
                                                 specialization = specialization.trim(),
                                                 bio = bio.trim(),
-                                                skills = skillsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() },
-                                                interests = interestsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() },
-                                                photoUrl = photoUrl
+                                                city = city.trim(),
+                                                country = country.trim(),
+                                                spokenLanguages = spokenLanguages,
+                                                availabilityStatus = availabilityStatus.name,
+                                                skills = skillsRaw.split(",", "،").map { it.trim() }.filter { it.isNotEmpty() },
+                                                interests = interestsRaw.split(",", "،").map { it.trim() }.filter { it.isNotEmpty() },
+                                                experience = experience,
+                                                education = education,
+                                                externalLinks = externalLinks,
+                                                photoUrl = photoUrl,
+                                                coverUrl = coverUrl,
+                                                privacyPublicProfile = pub,
+                                                privacyAllowMessages = allowMsg,
+                                                showEmailOnProfile = showEmail,
+                                                showPublicVault = showPubVault,
+                                                showCareerTimeline = showTimeline,
+                                                showOnlineStatus = showOnline,
+                                                whoCanMessage = whoMsg.name,
+                                                whoCanMention = whoMention.name
                                             )
                                             scope.launch {
                                                 preferencesManager.setAiConsentGranted(aiConsent)
@@ -886,6 +1001,15 @@ fun GuestPreviewShell(
                                                 preferencesManager.setLanguage(lang)
                                             }
                                             onSaved()
+                                        },
+                                        onVerifyVault = { query, cb ->
+                                            val clean = query.trim().lowercase()
+                                            val found = vaultProjects.firstOrNull {
+                                                it.referenceCode.lowercase() == clean ||
+                                                    it.effectiveHash.lowercase() == clean ||
+                                                    it.latestVersionHash.lowercase() == clean
+                                            }
+                                            cb(found)
                                         },
                                         onUpdateVaultAccess = { projectId, accessLevel, sharedInsts, onUpdated ->
                                             vaultProjects = vaultProjects.map {

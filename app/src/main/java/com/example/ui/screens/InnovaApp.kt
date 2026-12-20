@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -67,6 +68,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,7 +93,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import android.net.Uri
 import android.util.Log
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import com.example.R
 import com.example.core.i18n.AppStrings
 import com.example.core.i18n.LocalAppLanguage
@@ -108,6 +113,7 @@ import com.example.data.local.PreferencesManager
 import com.example.data.model.NotificationDeepLink
 import com.example.data.model.ThemeMode
 import com.example.data.model.UiState
+import com.example.data.model.VaultProject
 import com.example.data.remote.InnovaRepository
 import com.example.data.remote.isEmailPasswordProviderUser
 import com.example.data.remote.reloadAndCheckEmailVerified
@@ -117,6 +123,7 @@ import com.example.ui.components.Hub3DCarouselOverlay
 import com.example.ui.components.HubMenuDestination
 import com.example.ui.components.HubMenuPalette
 import com.example.ui.components.SignatureHubButton
+import com.example.ui.screens.profile.PublicProfileScreen
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DarkSurface
@@ -131,7 +138,9 @@ import com.example.ui.theme.InnovaLogoMark
 import com.example.ui.theme.LightSurface
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.OfflineStatusBanner
+import com.example.ui.theme.RoseError
 import com.example.ui.viewmodel.MainViewModel
+import com.example.ui.viewmodel.ProvisioningState
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.launch
@@ -144,6 +153,8 @@ object Routes {
     const val PUBLISH = "publish"
     const val MESSAGES = "messages"
     const val PROFILE = "profile"
+    const val PUBLIC_PROFILE = "public_profile/{uid}"
+    fun publicProfile(uid: String): String = "public_profile/${Uri.encode(uid)}"
 }
 
 private data class NavDestination(
@@ -182,13 +193,18 @@ fun InnovaLinkRootApp(
         ThemeMode.DARK -> true
     }
 
+    val rootScope = rememberCoroutineScope()
     var showSplash by remember { mutableStateOf(true) }
     var currentUser by remember { mutableStateOf(FirebaseBootstrap.safeCurrentUser()) }
     var isGuestPreview by remember { mutableStateOf(false) }
     var forceLocalFallback by remember { mutableStateOf(false) }
     var explicitAuthRequested by remember { mutableStateOf(false) }
     var enteredAuthFlow by remember { mutableStateOf(false) }
+    var isAuthCompleting by remember { mutableStateOf(false) }
+    val currentIsAuthCompleting by rememberUpdatedState(isAuthCompleting)
+    var pendingVerificationMsg by remember { mutableStateOf<String?>(null) }
     var biometricUnlocked by remember(currentUser?.uid) { mutableStateOf(enteredAuthFlow) }
+    val rootAuthStrings = remember(prefs.language) { authAccountStringsFor(prefs.language) }
 
     LaunchedEffect(Unit) {
         if (!healthState.isFirebaseReady) {
@@ -209,9 +225,12 @@ fun InnovaLinkRootApp(
                 if (user != null) {
                     isGuestPreview = false
                     forceLocalFallback = false
-                    explicitAuthRequested = false
+                    if (!currentIsAuthCompleting) {
+                        explicitAuthRequested = false
+                    }
                 } else {
                     biometricUnlocked = false
+                    isAuthCompleting = false
                 }
             }
             runCatching { auth.addAuthStateListener(listener) }
@@ -238,7 +257,7 @@ fun InnovaLinkRootApp(
             )
         } else {
             val requiresBiometric = prefs.biometricEnabled && BiometricHelper.isBiometricAvailable(context)
-            val destination = if (explicitAuthRequested && currentUser == null) {
+            val destination = if ((explicitAuthRequested && currentUser == null) || isAuthCompleting) {
                 StartupDestination.AUTH
             } else {
                 StartupRouteResolver.resolvePostSplashDestination(
@@ -275,7 +294,16 @@ fun InnovaLinkRootApp(
                         isFirebaseReady = healthState.isFirebaseReady,
                         isOnline = isOnline,
                         firebaseError = healthState.errorMessage,
-                        onAuthSuccess = {
+                        onAuthInProgressChanged = { inProgress ->
+                            isAuthCompleting = inProgress
+                        },
+                        onAuthSuccess = { verificationSent ->
+                            pendingVerificationMsg = when (verificationSent) {
+                                true -> rootAuthStrings.verificationEmailSentMsg
+                                false -> rootAuthStrings.verificationEmailFailedMsg
+                                null -> null
+                            }
+                            isAuthCompleting = false
                             enteredAuthFlow = true
                             biometricUnlocked = true
                             isGuestPreview = false
@@ -284,6 +312,7 @@ fun InnovaLinkRootApp(
                             currentUser = FirebaseBootstrap.safeCurrentUser()
                         },
                         onEnterGuestPreview = {
+                            isAuthCompleting = false
                             explicitAuthRequested = false
                             isGuestPreview = true
                         }
@@ -302,6 +331,9 @@ fun InnovaLinkRootApp(
                             firebaseUser = user,
                             onUnlocked = { biometricUnlocked = true },
                             onSignOutSwitchAccount = {
+                                rootScope.launch { preferencesManager.clearPendingRegistrationSetup() }
+                                isAuthCompleting = false
+                                pendingVerificationMsg = null
                                 biometricUnlocked = false
                                 enteredAuthFlow = true
                                 explicitAuthRequested = true
@@ -319,7 +351,16 @@ fun InnovaLinkRootApp(
                             isFirebaseReady = healthState.isFirebaseReady,
                             isOnline = isOnline,
                             firebaseError = healthState.errorMessage,
-                            onAuthSuccess = {
+                            onAuthInProgressChanged = { inProgress ->
+                                isAuthCompleting = inProgress
+                            },
+                            onAuthSuccess = { verificationSent ->
+                                pendingVerificationMsg = when (verificationSent) {
+                                    true -> rootAuthStrings.verificationEmailSentMsg
+                                    false -> rootAuthStrings.verificationEmailFailedMsg
+                                    null -> null
+                                }
+                                isAuthCompleting = false
                                 enteredAuthFlow = true
                                 biometricUnlocked = true
                                 isGuestPreview = false
@@ -328,6 +369,7 @@ fun InnovaLinkRootApp(
                                 currentUser = FirebaseBootstrap.safeCurrentUser()
                             },
                             onEnterGuestPreview = {
+                                isAuthCompleting = false
                                 explicitAuthRequested = false
                                 isGuestPreview = true
                             }
@@ -338,8 +380,13 @@ fun InnovaLinkRootApp(
                                 firebaseUser = user,
                                 preferencesManager = preferencesManager,
                                 deepLink = deepLink,
+                                initialStatusMessage = pendingVerificationMsg,
+                                onConsumeInitialStatusMessage = { pendingVerificationMsg = null },
                                 onConsumeDeepLink = onConsumeDeepLink,
                                 onSignedOut = {
+                                    rootScope.launch { preferencesManager.clearPendingRegistrationSetup() }
+                                    isAuthCompleting = false
+                                    pendingVerificationMsg = null
                                     biometricUnlocked = false
                                     enteredAuthFlow = true
                                     explicitAuthRequested = true
@@ -482,6 +529,8 @@ private fun AuthenticatedInnovaShell(
     firebaseUser: FirebaseUser,
     preferencesManager: PreferencesManager,
     deepLink: NotificationDeepLink? = null,
+    initialStatusMessage: String? = null,
+    onConsumeInitialStatusMessage: () -> Unit = {},
     onConsumeDeepLink: () -> Unit = {},
     onSignedOut: () -> Unit = {},
     onCloudUnavailableFallback: (String) -> Unit = {}
@@ -555,6 +604,33 @@ private fun AuthenticatedInnovaShell(
     val pendingVerificationsState by mainViewModel.pendingVerifications.collectAsStateWithLifecycle()
     val pendingSubscriptionRequestsState by mainViewModel.pendingSubscriptionRequests.collectAsStateWithLifecycle()
 
+    val postsLimit by mainViewModel.postsLimit.collectAsStateWithLifecycle()
+    val messagesLimit by mainViewModel.messagesLimit.collectAsStateWithLifecycle()
+    val blockedUsers by mainViewModel.blockedUsers.collectAsStateWithLifecycle()
+    val mutedUsers by mainViewModel.mutedUsers.collectAsStateWithLifecycle()
+    val myFollowing by mainViewModel.myFollowing.collectAsStateWithLifecycle()
+    val blockedUids = remember(blockedUsers) { blockedUsers.map { it.blockedUid }.toSet() }
+    val mutedUids = remember(mutedUsers) { mutedUsers.map { it.blockedUid }.toSet() }
+    val linkedProviders by mainViewModel.linkedProviders.collectAsStateWithLifecycle()
+    val requiresReauthPrompt by mainViewModel.requiresReauthPrompt.collectAsStateWithLifecycle()
+    val usernameCheckState by mainViewModel.usernameCheckState.collectAsStateWithLifecycle()
+    val vaultVersionsState by mainViewModel.selectedVaultVersions.collectAsStateWithLifecycle()
+    val vaultAuditLogsState by mainViewModel.selectedVaultAuditLogs.collectAsStateWithLifecycle()
+    val selectedPublicProfile by mainViewModel.selectedPublicProfile.collectAsStateWithLifecycle()
+    val selectedProfileFollowers by mainViewModel.selectedProfileFollowers.collectAsStateWithLifecycle()
+    val selectedProfileFollowing by mainViewModel.selectedProfileFollowing.collectAsStateWithLifecycle()
+    val selectedProfilePublicVaults by mainViewModel.selectedProfilePublicVaults.collectAsStateWithLifecycle()
+    val selectedCollabApplicants by mainViewModel.selectedCollabApplicants.collectAsStateWithLifecycle()
+    val selectedInstitutionDiscussions by mainViewModel.selectedInstitutionDiscussions.collectAsStateWithLifecycle()
+    val provisioningState by mainViewModel.provisioningState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(initialStatusMessage) {
+        if (!initialStatusMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(initialStatusMessage)
+            onConsumeInitialStatusMessage()
+        }
+    }
+
     LaunchedEffect(mainViewModel) {
         mainViewModel.statusMessages.collect { message ->
             snackbarHostState.showSnackbar(message)
@@ -567,11 +643,14 @@ private fun AuthenticatedInnovaShell(
 
     var exploreInitialTab by remember { mutableIntStateOf(0) }
     var exploreTabTrigger by remember { mutableIntStateOf(0) }
+    var exploreSearchQuery by remember { mutableStateOf("") }
+    var exploreSearchTrigger by remember { mutableIntStateOf(0) }
     var publishInitialMode by remember { mutableIntStateOf(1) }
     var publishModeTrigger by remember { mutableIntStateOf(0) }
     var showAiSheet by remember { mutableStateOf(false) }
     var aiInitialDraft by remember { mutableStateOf("") }
     var showHubMenu by remember { mutableStateOf(false) }
+    var publicNdaVaultProject by remember { mutableStateOf<VaultProject?>(null) }
 
     val vaultCount = (vaultProjectsState as? UiState.Success)?.data?.size ?: localReceipts.size
     val institutionsCount = (institutionsState as? UiState.Success)?.data?.size ?: 0
@@ -591,21 +670,50 @@ private fun AuthenticatedInnovaShell(
         }
     }
 
+    fun openPublicProfile(targetUid: String) {
+        if (targetUid.isBlank()) return
+        if (targetUid == uid) {
+            navigateToTab(Routes.PROFILE)
+        } else {
+            mainViewModel.selectPublicProfile(targetUid)
+            navController.navigate(Routes.publicProfile(targetUid)) {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    fun openHashtagSearch(tag: String) {
+        exploreSearchQuery = tag
+        exploreSearchTrigger += 1
+        exploreInitialTab = 0
+        exploreTabTrigger += 1
+        navigateToTab(Routes.EXPLORE)
+    }
+
     LaunchedEffect(deepLink) {
         if (deepLink != null) {
-            val safeRoute = when (deepLink.targetRoute) {
-                Routes.EXPLORE, Routes.PUBLISH, Routes.MESSAGES, Routes.PROFILE -> deepLink.targetRoute
-                else -> Routes.HOME
+            when (deepLink.targetRoute.lowercase()) {
+                "profile" -> {
+                    val targetUid = deepLink.targetId
+                    if (!targetUid.isNullOrBlank() && targetUid != uid) {
+                        openPublicProfile(targetUid)
+                    } else {
+                        navigateToTab(Routes.PROFILE)
+                    }
+                }
+                Routes.EXPLORE, Routes.PUBLISH, Routes.MESSAGES -> {
+                    if (!deepLink.conversationId.isNullOrBlank()) {
+                        mainViewModel.selectConversation(deepLink.conversationId)
+                    }
+                    if (!deepLink.vaultId.isNullOrBlank()) {
+                        publishInitialMode = 1
+                        publishModeTrigger += 1
+                        mainViewModel.selectVaultForReviewers(deepLink.vaultId)
+                    }
+                    navigateToTab(deepLink.targetRoute.lowercase())
+                }
+                else -> navigateToTab(Routes.HOME)
             }
-            if (!deepLink.conversationId.isNullOrBlank()) {
-                mainViewModel.selectConversation(deepLink.conversationId)
-            }
-            if (!deepLink.vaultId.isNullOrBlank()) {
-                publishInitialMode = 1
-                publishModeTrigger += 1
-                mainViewModel.selectVaultForReviewers(deepLink.vaultId)
-            }
-            navigateToTab(safeRoute)
             onConsumeDeepLink()
         }
     }
@@ -872,6 +980,40 @@ private fun AuthenticatedInnovaShell(
                                 }
                             }
                         }
+                        val provError = provisioningState as? ProvisioningState.Error
+                        if (provError != null) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = RoseError.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, RoseError.copy(alpha = 0.4f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    .testTag("provisioning_error_banner")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = authStrings.provisioningErrorTitle,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = provError.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Button(
+                                        onClick = mainViewModel::retryProvisioning,
+                                        modifier = Modifier.testTag("retry_provisioning_button")
+                                    ) {
+                                        Text(authStrings.provisioningRetryButton)
+                                    }
+                                }
+                            }
+                        }
                         Box(modifier = Modifier.weight(1f)) {
                             NavHost(
                                 navController = navController,
@@ -888,6 +1030,10 @@ private fun AuthenticatedInnovaShell(
                                         notifications = notifications,
                                         vaultCount = vaultCount,
                                         institutionsCount = institutionsCount,
+                                        blockedUids = blockedUids,
+                                        mutedUids = mutedUids,
+                                        postsLimit = postsLimit,
+                                        onLoadMorePosts = mainViewModel::loadMorePosts,
                                         onOpenVault = {
                                             publishInitialMode = 1
                                             publishModeTrigger += 1
@@ -901,6 +1047,28 @@ private fun AuthenticatedInnovaShell(
                                             exploreInitialTab = 3
                                             exploreTabTrigger += 1
                                             navigateToTab(Routes.EXPLORE)
+                                        },
+                                        onOpenProfile = ::openPublicProfile,
+                                        onOpenHashtag = ::openHashtagSearch,
+                                        onNotificationClick = { notif ->
+                                            when (notif.targetRoute.lowercase()) {
+                                                "profile" -> openPublicProfile(notif.targetId)
+                                                Routes.MESSAGES -> {
+                                                    if (notif.targetId.isNotBlank()) mainViewModel.selectConversation(notif.targetId)
+                                                    navigateToTab(Routes.MESSAGES)
+                                                }
+                                                Routes.PUBLISH -> {
+                                                    publishInitialMode = 1
+                                                    publishModeTrigger += 1
+                                                    navigateToTab(Routes.PUBLISH)
+                                                }
+                                                Routes.EXPLORE -> {
+                                                    exploreInitialTab = 2
+                                                    exploreTabTrigger += 1
+                                                    navigateToTab(Routes.EXPLORE)
+                                                }
+                                                else -> Unit
+                                            }
                                         },
                                         onToggleLike = mainViewModel::toggleLikePost,
                                         onSelectPostForComments = mainViewModel::selectPostForComments,
@@ -918,15 +1086,31 @@ private fun AuthenticatedInnovaShell(
                                         currentUserId = uid,
                                         initialTab = exploreInitialTab,
                                         tabTrigger = exploreTabTrigger,
+                                        initialSearchQuery = exploreSearchQuery,
+                                        searchTrigger = exploreSearchTrigger,
+                                        blockedUids = blockedUids,
                                         postsState = postsState,
                                         commentsState = commentsState,
                                         profilesState = publicProfilesState,
                                         collaborationsState = collaborationsState,
                                         institutionsState = institutionsState,
+                                        selectedCollabApplicants = selectedCollabApplicants,
+                                        selectedInstitutionDiscussions = selectedInstitutionDiscussions,
+                                        onOpenProfile = ::openPublicProfile,
+                                        onOpenHashtag = ::openHashtagSearch,
                                         onToggleFollowProfile = mainViewModel::toggleFollowProfile,
                                         onApplyCollaboration = mainViewModel::applyToCollaboration,
+                                        onSelectCollabForApplicants = mainViewModel::selectCollabForApplicants,
+                                        onReviewCollabApplicant = mainViewModel::reviewCollabApplicant,
+                                        onSelectInstitutionForDiscussion = mainViewModel::selectInstitutionForDiscussion,
+                                        onPostInstitutionDiscussion = mainViewModel::postInstitutionDiscussion,
+                                        onDeleteInstitutionDiscussion = mainViewModel::deleteInstitutionDiscussion,
                                         onToggleFollowInstitution = mainViewModel::toggleFollowInstitution,
                                         onStartChatWithProfile = { profile ->
+                                            if (!profile.allowMessages) {
+                                                scope.launch { snackbarHostState.showSnackbar(strings.exploreMessagesDisabled) }
+                                                return@ExploreScreen
+                                            }
                                             mainViewModel.startConversation(
                                                 title = profile.displayName,
                                                 type = "PRIVATE",
@@ -960,9 +1144,13 @@ private fun AuthenticatedInnovaShell(
                                         vaultProjectsState = vaultProjectsState,
                                         publicProfilesState = publicProfilesState,
                                         approvedViewersState = approvedViewersState,
+                                        vaultVersionsState = vaultVersionsState,
+                                        vaultAuditLogsState = vaultAuditLogsState,
                                         onSelectVaultForReviewers = mainViewModel::selectVaultForReviewers,
                                         onAddApprovedViewer = mainViewModel::addApprovedViewer,
                                         onRemoveApprovedViewer = mainViewModel::removeApprovedViewer,
+                                        onCreateVaultVersion = mainViewModel::createVaultVersion,
+                                        onVerifyVault = mainViewModel::verifyVaultCertificate,
                                         onDraftChange = mainViewModel::updateDraftFields,
                                         onOpenAiAssistant = { draft ->
                                             aiInitialDraft = draft
@@ -980,11 +1168,15 @@ private fun AuthenticatedInnovaShell(
                                     MessagesScreen(
                                         currentUserId = uid,
                                         isUploadingMedia = isUploadingMedia,
+                                        blockedUids = blockedUids,
+                                        messagesLimit = messagesLimit,
                                         conversationsState = conversationsState,
                                         selectedConversationId = selectedConversationId,
                                         messagesState = messagesState,
                                         callSessionsState = callSessionsState,
                                         publicProfilesState = publicProfilesState,
+                                        onLoadMoreMessages = mainViewModel::loadMoreMessages,
+                                        onOpenProfile = ::openPublicProfile,
                                         onSelectConversation = mainViewModel::selectConversation,
                                         onCreateConversation = mainViewModel::startConversation,
                                         onSendMessage = mainViewModel::sendMessage,
@@ -1005,14 +1197,24 @@ private fun AuthenticatedInnovaShell(
                                         isUploadingMedia = isUploadingMedia,
                                         isAdmin = isAdmin,
                                         userAccountState = userAccountState,
+                                        postsState = postsState,
+                                        collaborationsState = collaborationsState,
                                         vaultProjectsState = vaultProjectsState,
                                         institutionsState = institutionsState,
                                         publicProfilesState = publicProfilesState,
                                         approvedViewersState = approvedViewersState,
+                                        vaultVersionsState = vaultVersionsState,
+                                        vaultAuditLogsState = vaultAuditLogsState,
                                         pendingVerificationsState = pendingVerificationsState,
                                         mySubscriptionRequestState = mySubscriptionRequestState,
                                         pendingSubscriptionRequestsState = pendingSubscriptionRequestsState,
                                         localReceipts = localReceipts,
+                                        blockedUsers = blockedUsers,
+                                        mutedUsers = mutedUsers,
+                                        followingCount = myFollowing.size.toLong(),
+                                        linkedProviders = linkedProviders,
+                                        requiresReauthPrompt = requiresReauthPrompt,
+                                        usernameCheckState = usernameCheckState,
                                         onLanguageSelected = mainViewModel::setLanguage,
                                         onThemeSelected = mainViewModel::setThemeMode,
                                         onBiometricChanged = mainViewModel::setBiometricEnabled,
@@ -1020,15 +1222,33 @@ private fun AuthenticatedInnovaShell(
                                         onAnalyticsOptInChanged = mainViewModel::setAnalyticsOptIn,
                                         onPrivacyPublicChanged = mainViewModel::setPrivacyPublicProfile,
                                         onPrivacyMessagesChanged = mainViewModel::setPrivacyAllowMessages,
-                                        onSaveProfile = mainViewModel::saveProfile,
+                                        onShowEmailChanged = mainViewModel::setShowEmailOnProfile,
+                                        onShowPublicVaultChanged = mainViewModel::setShowPublicVault,
+                                        onShowCareerTimelineChanged = mainViewModel::setShowCareerTimeline,
+                                        onShowOnlineStatusChanged = mainViewModel::setShowOnlineStatus,
+                                        onWhoCanMessageChanged = mainViewModel::setWhoCanMessage,
+                                        onWhoCanMentionChanged = mainViewModel::setWhoCanMention,
+                                        onCheckUsername = mainViewModel::checkUsernameAvailability,
+                                        onSaveFullProfile = mainViewModel::saveFullProfile,
                                         onUpdateVaultAccess = mainViewModel::updateVaultAccess,
                                         onSelectVaultForReviewers = mainViewModel::selectVaultForReviewers,
                                         onAddApprovedViewer = mainViewModel::addApprovedViewer,
                                         onRemoveApprovedViewer = mainViewModel::removeApprovedViewer,
+                                        onCreateVaultVersion = mainViewModel::createVaultVersion,
+                                        onVerifyVault = mainViewModel::verifyVaultCertificate,
                                         onSubmitVerification = mainViewModel::submitVerification,
                                         onReviewVerification = mainViewModel::reviewVerification,
                                         onSubmitSubscriptionUpgrade = mainViewModel::submitSubscriptionUpgrade,
                                         onReviewSubscriptionRequest = mainViewModel::reviewSubscriptionRequest,
+                                        onLinkGoogle = mainViewModel::linkGoogle,
+                                        onLinkEmailPassword = mainViewModel::linkEmailPassword,
+                                        onUnlinkProvider = mainViewModel::unlinkProvider,
+                                        onChangePassword = mainViewModel::changePassword,
+                                        onReauthPassword = mainViewModel::reauthenticateWithPassword,
+                                        onReauthGoogle = mainViewModel::reauthenticateWithGoogle,
+                                        onDismissReauthPrompt = mainViewModel::dismissReauthPrompt,
+                                        onUnblockUser = mainViewModel::unblockUser,
+                                        onUnmuteUser = mainViewModel::unmuteUser,
                                         onDeleteAccount = mainViewModel::deleteAccount,
                                         onResendEmailVerification = { onResult ->
                                             scope.launch {
@@ -1045,6 +1265,58 @@ private fun AuthenticatedInnovaShell(
                                             }
                                         },
                                         onSignedOut = onSignedOut,
+                                        onNotifySnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+                                    )
+                                }
+
+                                composable(
+                                    route = Routes.PUBLIC_PROFILE,
+                                    arguments = listOf(navArgument("uid") { type = NavType.StringType })
+                                ) { backStackEntry ->
+                                    val targetUid = backStackEntry.arguments?.getString("uid").orEmpty()
+                                    LaunchedEffect(targetUid) {
+                                        if (targetUid.isNotBlank()) mainViewModel.selectPublicProfile(targetUid)
+                                    }
+                                    PublicProfileScreen(
+                                        currentUserId = uid,
+                                        profileState = selectedPublicProfile,
+                                        postsState = postsState,
+                                        followersState = selectedProfileFollowers,
+                                        followingState = selectedProfileFollowing,
+                                        publicVaultsState = selectedProfilePublicVaults,
+                                        isBlocked = targetUid in blockedUids,
+                                        isMuted = targetUid in mutedUids,
+                                        onBack = { navController.popBackStack() },
+                                        onToggleFollow = mainViewModel::toggleFollowProfile,
+                                        onStartChat = { profile ->
+                                            mainViewModel.startConversation(
+                                                title = profile.displayName,
+                                                type = "PRIVATE",
+                                                otherMemberUids = listOf(profile.userId),
+                                                otherMemberNames = listOf(profile.displayName)
+                                            ) {
+                                                navigateToTab(Routes.MESSAGES)
+                                            }
+                                        },
+                                        onToggleBlock = { profile, currentlyBlocked ->
+                                            if (currentlyBlocked) mainViewModel.unblockUser(profile.userId)
+                                            else mainViewModel.blockUser(profile.userId, profile.displayName, profile.photoUrl)
+                                        },
+                                        onToggleMute = { profile, currentlyMuted ->
+                                            if (currentlyMuted) mainViewModel.unmuteUser(profile.userId)
+                                            else mainViewModel.muteUser(profile.userId, profile.displayName, profile.photoUrl)
+                                        },
+                                        onOpenOtherProfile = ::openPublicProfile,
+                                        onOpenVaultWithNda = { proj, ndaAccepted ->
+                                            mainViewModel.logVaultAudit(
+                                                vaultId = proj.id,
+                                                action = if (ndaAccepted) "NDA_ACCEPTED" else "VIEWED",
+                                                details = "",
+                                                ndaAccepted = ndaAccepted
+                                            )
+                                            mainViewModel.selectVaultForReviewers(proj.id)
+                                            publicNdaVaultProject = proj
+                                        },
                                         onNotifySnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                                     )
                                 }
@@ -1112,6 +1384,19 @@ private fun AuthenticatedInnovaShell(
                 navigateToTab(Routes.PUBLISH)
             },
             onDismiss = { showAiSheet = false }
+        )
+    }
+
+    if (publicNdaVaultProject != null) {
+        val cert = publicNdaVaultProject!!
+        VaultCertificateSheet(
+            project = cert,
+            currentUserId = uid,
+            vaultVersionsState = vaultVersionsState,
+            onDismiss = {
+                mainViewModel.selectVaultForReviewers(null)
+                publicNdaVaultProject = null
+            }
         )
     }
 }

@@ -2,12 +2,14 @@ package com.example.core.storage
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
@@ -38,10 +40,12 @@ data class StorageUploadResult(
 object FirebaseStorageHelper {
 
     const val MAX_AVATAR_BYTES = 5L * 1024L * 1024L
+    const val MAX_COVER_BYTES = 8L * 1024L * 1024L
     const val MAX_VERIFICATION_BYTES = 10L * 1024L * 1024L
     const val MAX_POST_BYTES = 15L * 1024L * 1024L
     const val MAX_VAULT_BYTES = 20L * 1024L * 1024L
     const val MAX_CHAT_BYTES = 20L * 1024L * 1024L
+    private const val MAX_IMAGE_DIMENSION_PX = 1600
 
     fun sanitizeFileName(rawName: String?, fallback: String): String {
         val base = rawName?.trim().orEmpty().ifBlank { fallback }
@@ -123,6 +127,73 @@ object FirebaseStorageHelper {
         }
     }
 
+    fun formatChatMemberMetadata(memberUids: List<String>): Map<String, String> {
+        val packed = memberUids
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
+            .joinToString(separator = "|", prefix = "|", postfix = "|")
+        return if (packed == "||") emptyMap() else mapOf("memberUids" to packed)
+    }
+
+    private fun compressImageBytesIfNeeded(
+        context: Context,
+        uri: Uri,
+        mimeType: String,
+        maxBytes: Long
+    ): ByteArray? {
+        if (!mimeType.startsWith("image/") || mimeType == "image/gif") return null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            val origW = bounds.outWidth
+            val origH = bounds.outHeight
+            if (origW <= 0 || origH <= 0) return null
+
+            var inSample = 1
+            while ((origW / inSample) > MAX_IMAGE_DIMENSION_PX || (origH / inSample) > MAX_IMAGE_DIMENSION_PX) {
+                inSample *= 2
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = inSample }
+            val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return null
+
+            val maxDim = maxOf(decoded.width, decoded.height)
+            val scaled = if (maxDim > MAX_IMAGE_DIMENSION_PX) {
+                val ratio = MAX_IMAGE_DIMENSION_PX.toFloat() / maxDim.toFloat()
+                Bitmap.createScaledBitmap(
+                    decoded,
+                    (decoded.width * ratio).toInt().coerceAtLeast(1),
+                    (decoded.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else {
+                decoded
+            }
+
+            var quality = 86
+            var resultBytes: ByteArray
+            do {
+                val baos = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                resultBytes = baos.toByteArray()
+                quality -= 10
+            } while (resultBytes.size.toLong() > maxBytes && quality >= 40)
+
+            if (scaled !== decoded) scaled.recycle()
+            decoded.recycle()
+            resultBytes
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun uploadUri(
         context: Context,
         storage: FirebaseStorage,
@@ -130,7 +201,9 @@ object FirebaseStorageHelper {
         storageFolder: String,
         preferredName: String,
         kind: MediaUploadKind,
-        maxBytes: Long
+        maxBytes: Long,
+        customMetadata: Map<String, String> = emptyMap(),
+        compressImages: Boolean = true
     ): Result<StorageUploadResult> {
         return try {
             val cleanName = sanitizeFileName(preferredName, "file")
@@ -138,22 +211,42 @@ object FirebaseStorageHelper {
             val safeMime = resolveSafeMimeType(rawMime, cleanName, kind)
                 ?: return Result.failure(IllegalArgumentException("Unsupported file type for upload: $cleanName"))
 
-            val fileSize = queryFileSize(context, uri)
-            if (fileSize > maxBytes) {
+            val compressedBytes = if (compressImages && safeMime.startsWith("image/") && safeMime != "image/gif") {
+                compressImageBytesIfNeeded(context, uri, safeMime, maxBytes)
+            } else {
+                null
+            }
+
+            val effectiveMime = if (compressedBytes != null) "image/jpeg" else safeMime
+            val effectiveName = if (compressedBytes != null && !cleanName.endsWith(".jpg", true) && !cleanName.endsWith(".jpeg", true)) {
+                "${cleanName.substringBeforeLast('.')}.jpg"
+            } else {
+                cleanName
+            }
+
+            val effectiveSize = compressedBytes?.size?.toLong() ?: queryFileSize(context, uri)
+            if (effectiveSize > maxBytes) {
                 val maxMb = maxBytes / (1024L * 1024L)
                 return Result.failure(IllegalArgumentException("File exceeds ${maxMb}MB upload limit."))
             }
 
-            val uniqueName = "${System.currentTimeMillis()}_$cleanName"
+            val uniqueName = "${System.currentTimeMillis()}_$effectiveName"
             val storagePath = "$storageFolder/$uniqueName"
             val ref = storage.reference.child(storagePath)
-            val metadata = StorageMetadata.Builder()
-                .setContentType(safeMime)
-                .build()
+            val metaBuilder = StorageMetadata.Builder()
+                .setContentType(effectiveMime)
+            customMetadata.forEach { (k, v) ->
+                if (k.isNotBlank() && v.isNotBlank()) metaBuilder.setCustomMetadata(k, v)
+            }
+            val metadata = metaBuilder.build()
 
-            ref.putFile(uri, metadata).await()
+            if (compressedBytes != null) {
+                ref.putBytes(compressedBytes, metadata).await()
+            } else {
+                ref.putFile(uri, metadata).await()
+            }
             val downloadUrl = ref.downloadUrl.await().toString()
-            Result.success(StorageUploadResult(downloadUrl = downloadUrl, fileName = cleanName, storagePath = storagePath))
+            Result.success(StorageUploadResult(downloadUrl = downloadUrl, fileName = effectiveName, storagePath = storagePath))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -166,7 +259,8 @@ object FirebaseStorageHelper {
         file: File,
         storageFolder: String,
         kind: MediaUploadKind,
-        maxBytes: Long
+        maxBytes: Long,
+        customMetadata: Map<String, String> = emptyMap()
     ): Result<StorageUploadResult> {
         return try {
             if (!file.exists() || file.length() <= 0L) {
@@ -183,9 +277,12 @@ object FirebaseStorageHelper {
             val uniqueName = "${System.currentTimeMillis()}_$cleanName"
             val storagePath = "$storageFolder/$uniqueName"
             val ref = storage.reference.child(storagePath)
-            val metadata = StorageMetadata.Builder()
+            val metaBuilder = StorageMetadata.Builder()
                 .setContentType(safeMime)
-                .build()
+            customMetadata.forEach { (k, v) ->
+                if (k.isNotBlank() && v.isNotBlank()) metaBuilder.setCustomMetadata(k, v)
+            }
+            val metadata = metaBuilder.build()
 
             ref.putFile(Uri.fromFile(file), metadata).await()
             val downloadUrl = ref.downloadUrl.await().toString()

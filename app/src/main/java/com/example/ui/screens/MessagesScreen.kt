@@ -84,7 +84,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.core.i18n.LocalAppLanguage
 import com.example.core.i18n.LocalAppStrings
+import com.example.core.i18n.profileExtendedStringsFor
 import com.example.core.storage.FirebaseStorageHelper
 import com.example.data.model.AttachmentType
 import com.example.data.model.CallSession
@@ -113,11 +115,15 @@ import java.io.File
 fun MessagesScreen(
     currentUserId: String,
     isUploadingMedia: Boolean = false,
+    blockedUids: Set<String> = emptySet(),
+    messagesLimit: Long = 40L,
     conversationsState: UiState<List<Conversation>>,
     selectedConversationId: String?,
     messagesState: UiState<List<ChatMessage>>,
     callSessionsState: UiState<List<CallSession>> = UiState.Success(emptyList()),
     publicProfilesState: UiState<List<PublicProfile>>,
+    onLoadMoreMessages: () -> Unit = {},
+    onOpenProfile: (String) -> Unit = {},
     onSelectConversation: (String?) -> Unit,
     onCreateConversation: (title: String, type: String, memberUids: List<String>, memberNames: List<String>, onCreated: (String) -> Unit) -> Unit,
     onSendMessage: (
@@ -136,6 +142,8 @@ fun MessagesScreen(
     onNotifySnackbar: (String) -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val currentLanguage = LocalAppLanguage.current
+    val extStrings = remember(currentLanguage) { profileExtendedStringsFor(currentLanguage) }
     val conversations = (conversationsState as? UiState.Success)?.data ?: emptyList()
     val activeConversation = conversations.firstOrNull { it.id == selectedConversationId }
 
@@ -150,14 +158,32 @@ fun MessagesScreen(
             currentUserId = currentUserId,
             publicProfiles = publicProfiles
         )
+        val partnerUid = if (activeConversation.type == "PRIVATE") {
+            activeConversation.memberUids.firstOrNull { it != currentUserId }
+        } else null
+        val partnerProfile = partnerUid?.let { uid -> publicProfiles.firstOrNull { it.userId == uid } }
+        val isPartnerBlocked = partnerUid != null && partnerUid in blockedUids
+        val isPartnerOnline = partnerProfile?.showOnlineStatus == true &&
+            partnerProfile.lastActiveAt != null &&
+            (System.currentTimeMillis() - partnerProfile.lastActiveAt.toDate().time) < 5 * 60 * 1000L
+
         ChatThreadView(
             currentUserId = currentUserId,
             isUploadingMedia = isUploadingMedia,
+            messagesLimit = messagesLimit,
             conversation = activeConversation,
             displayTitle = activeDisplayTitle,
+            partnerUid = partnerUid,
+            isPartnerOnline = isPartnerOnline,
+            isPartnerBlocked = isPartnerBlocked,
+            onlineNowText = extStrings.onlineNowBadge,
+            loadMoreText = extStrings.loadMoreButton,
+            blockedNotice = extStrings.blockedConversationNotice,
             messagesState = messagesState,
             callSessionsState = callSessionsState,
             onBack = { onSelectConversation(null) },
+            onLoadMoreMessages = onLoadMoreMessages,
+            onOpenProfile = onOpenProfile,
             onSendMessage = onSendMessage,
             onMarkMessageRead = onMarkMessageRead,
             onStartCall = onStartCall,
@@ -276,7 +302,7 @@ fun MessagesScreen(
 
     if (showNewChatSheet) {
         val profiles = ((publicProfilesState as? UiState.Success)?.data ?: emptyList())
-            .filter { it.userId != currentUserId }
+            .filter { it.userId != currentUserId && it.userId !in blockedUids }
         var chatType by remember { mutableStateOf("PRIVATE") }
         var chatTitle by remember { mutableStateOf("") }
         val selectedUids = remember { mutableStateListOf<String>() }
@@ -382,11 +408,20 @@ private fun resolveConversationDisplayTitle(
 private fun ChatThreadView(
     currentUserId: String,
     isUploadingMedia: Boolean,
+    messagesLimit: Long,
     conversation: Conversation,
     displayTitle: String,
+    partnerUid: String?,
+    isPartnerOnline: Boolean,
+    isPartnerBlocked: Boolean,
+    onlineNowText: String,
+    loadMoreText: String,
+    blockedNotice: String,
     messagesState: UiState<List<ChatMessage>>,
     callSessionsState: UiState<List<CallSession>>,
     onBack: () -> Unit,
+    onLoadMoreMessages: () -> Unit,
+    onOpenProfile: (String) -> Unit,
     onSendMessage: (
         context: Context,
         conversation: Conversation,
@@ -559,11 +594,24 @@ private fun ChatThreadView(
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backText)
                 }
-                AvatarBadge(initials = displayTitle, size = 38.dp)
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(displayTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(strings.messagesOnline, style = MaterialTheme.typography.labelSmall, color = EmeraldSuccess)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(if (partnerUid != null) Modifier.clickable { onOpenProfile(partnerUid) } else Modifier)
+                ) {
+                    AvatarBadge(initials = displayTitle, size = 38.dp)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(displayTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        if (isPartnerOnline) {
+                            Text(onlineNowText, style = MaterialTheme.typography.labelSmall, color = EmeraldSuccess)
+                        } else if (isPartnerBlocked) {
+                            Text(blockedNotice, style = MaterialTheme.typography.labelSmall, color = RoseError)
+                        } else {
+                            Text(strings.messagesOnline, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
                 IconButton(
                     onClick = {
@@ -645,6 +693,13 @@ private fun ChatThreadView(
                         contentPadding = PaddingValues(vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (messagesState.data.size >= messagesLimit) {
+                            item {
+                                OutlinedButton(onClick = onLoadMoreMessages, modifier = Modifier.fillMaxWidth()) {
+                                    Text(loadMoreText)
+                                }
+                            }
+                        }
                         items(messagesState.data, key = { it.id }) { msg ->
                             LaunchedEffect(msg.id) {
                                 if (currentUserId !in msg.readByUids) {

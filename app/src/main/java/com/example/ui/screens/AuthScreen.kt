@@ -124,6 +124,7 @@ import com.example.core.i18n.authAccountStringsFor
 import com.example.data.local.PreferencesManager
 import com.example.data.model.ProfileType
 import com.example.data.remote.EmailAuthValidator
+import com.example.data.remote.GOOGLE_PENDING_REGISTRATION_MARKER
 import com.example.data.remote.attemptAutoSignIn
 import com.example.data.remote.onGoogleSignInClicked
 import com.example.data.remote.sendPasswordResetEmail
@@ -142,7 +143,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun AuthScreen(
     preferencesManager: PreferencesManager,
-    onAuthSuccess: () -> Unit,
+    onAuthSuccess: (verificationSent: Boolean?) -> Unit,
+    onAuthInProgressChanged: (Boolean) -> Unit = {},
     onEnterGuestPreview: () -> Unit = {},
     isFirebaseReady: Boolean = true,
     isOnline: Boolean = true,
@@ -177,8 +179,8 @@ fun AuthScreen(
     var regConfirmPassword by remember { mutableStateOf("") }
     var regPasswordVisible by remember { mutableStateOf(false) }
     var selectedRole by remember { mutableStateOf(ProfileType.STUDENT) }
-    var university by remember { mutableStateOf("Abbas Laghrour University, Khenchela") }
-    var specialization by remember { mutableStateOf("Computer Science & AI") }
+    var university by remember { mutableStateOf("") }
+    var specialization by remember { mutableStateOf("") }
 
     // Recovery tab state
     var recoveryEmail by remember { mutableStateOf("") }
@@ -189,7 +191,7 @@ fun AuthScreen(
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
-                onAuthSuccess = onAuthSuccess,
+                onAuthSuccess = { onAuthSuccess(null) },
                 onUnauthenticated = {},
                 scope = scope,
                 isOnline = isOnline
@@ -450,20 +452,26 @@ fun AuthScreen(
                                                 isLoading = true
                                                 errorMessage = null
                                                 successMessage = null
-                                                signInWithEmailPassword(
-                                                    email = loginEmail,
-                                                    password = loginPassword,
-                                                    strings = authStrings,
-                                                    onAuthSuccess = {
-                                                        isLoading = false
-                                                        onAuthSuccess()
-                                                    },
-                                                    onAuthError = { msg ->
-                                                        isLoading = false
-                                                        errorMessage = msg
-                                                    },
-                                                    scope = scope
-                                                )
+                                                onAuthInProgressChanged(true)
+                                                scope.launch {
+                                                    preferencesManager.clearPendingRegistrationSetup()
+                                                    signInWithEmailPassword(
+                                                        email = loginEmail,
+                                                        password = loginPassword,
+                                                        strings = authStrings,
+                                                        onAuthSuccess = {
+                                                            isLoading = false
+                                                            onAuthInProgressChanged(false)
+                                                            onAuthSuccess(null)
+                                                        },
+                                                        onAuthError = { msg ->
+                                                            isLoading = false
+                                                            onAuthInProgressChanged(false)
+                                                            errorMessage = msg
+                                                        },
+                                                        scope = scope
+                                                    )
+                                                }
                                             }
 
                                             Column(
@@ -528,23 +536,31 @@ fun AuthScreen(
                                                         isLoading = true
                                                         errorMessage = null
                                                         successMessage = null
-                                                        onGoogleSignInClicked(
-                                                            context = context,
-                                                            credentialManager = credentialManager,
-                                                            onAuthSuccess = {
-                                                                isLoading = false
-                                                                onAuthSuccess()
-                                                            },
-                                                            onAuthError = { msg ->
-                                                                isLoading = false
-                                                                errorMessage = msg
-                                                            },
-                                                            scope = scope,
-                                                            onAuthCancelled = {
-                                                                isLoading = false
-                                                                errorMessage = strings.authCancelledMsg
-                                                            }
-                                                        )
+                                                        onAuthInProgressChanged(true)
+                                                        scope.launch {
+                                                            preferencesManager.clearPendingRegistrationSetup()
+                                                            onGoogleSignInClicked(
+                                                                context = context,
+                                                                credentialManager = credentialManager,
+                                                                strings = authStrings,
+                                                                onAuthSuccess = {
+                                                                    isLoading = false
+                                                                    onAuthInProgressChanged(false)
+                                                                    onAuthSuccess(null)
+                                                                },
+                                                                onAuthError = { msg ->
+                                                                    isLoading = false
+                                                                    onAuthInProgressChanged(false)
+                                                                    errorMessage = msg
+                                                                },
+                                                                scope = scope,
+                                                                onAuthCancelled = {
+                                                                    isLoading = false
+                                                                    onAuthInProgressChanged(false)
+                                                                    errorMessage = strings.authCancelledMsg
+                                                                }
+                                                            )
+                                                        }
                                                     },
                                                     modifier = Modifier.testTag("google_sign_in_button")
                                                 )
@@ -564,6 +580,7 @@ fun AuthScreen(
                                                             }
                                                             errorMessage = null
                                                             successMessage = null
+                                                            scope.launch { preferencesManager.clearPendingRegistrationSetup() }
                                                             selectedTab = 2
                                                         },
                                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
@@ -774,24 +791,29 @@ fun AuthScreen(
                                                         isLoading = true
                                                         errorMessage = null
                                                         successMessage = null
+                                                        onAuthInProgressChanged(true)
                                                         scope.launch {
                                                             preferencesManager.saveRegistrationSetup(
                                                                 displayName = regFullName,
                                                                 role = selectedRole,
-                                                                university = university.trim().ifEmpty { "Abbas Laghrour University, Khenchela" },
-                                                                specialization = specialization.trim().ifEmpty { "Computer Science & AI" }
+                                                                university = university.trim(),
+                                                                specialization = specialization.trim(),
+                                                                email = regEmail.trim().lowercase()
                                                             )
                                                             signUpWithEmailPassword(
                                                                 displayName = regFullName,
                                                                 email = regEmail,
                                                                 password = regPassword,
                                                                 strings = authStrings,
-                                                                onAuthSuccess = { _ ->
+                                                                onAuthSuccess = { verificationSent ->
                                                                     isLoading = false
-                                                                    onAuthSuccess()
+                                                                    onAuthInProgressChanged(false)
+                                                                    onAuthSuccess(verificationSent)
                                                                 },
                                                                 onAuthError = { msg ->
+                                                                    scope.launch { preferencesManager.clearPendingRegistrationSetup() }
                                                                     isLoading = false
+                                                                    onAuthInProgressChanged(false)
                                                                     errorMessage = msg
                                                                 },
                                                                 scope = scope
@@ -815,27 +837,35 @@ fun AuthScreen(
                                                         isLoading = true
                                                         errorMessage = null
                                                         successMessage = null
+                                                        onAuthInProgressChanged(true)
                                                         scope.launch {
                                                             preferencesManager.saveRegistrationSetup(
                                                                 displayName = regFullName,
                                                                 role = selectedRole,
-                                                                university = university.trim().ifEmpty { "Abbas Laghrour University, Khenchela" },
-                                                                specialization = specialization.trim().ifEmpty { "Computer Science & AI" }
+                                                                university = university.trim(),
+                                                                specialization = specialization.trim(),
+                                                                email = GOOGLE_PENDING_REGISTRATION_MARKER
                                                             )
                                                             onGoogleSignInClicked(
                                                                 context = context,
                                                                 credentialManager = credentialManager,
+                                                                strings = authStrings,
                                                                 onAuthSuccess = {
                                                                     isLoading = false
-                                                                    onAuthSuccess()
+                                                                    onAuthInProgressChanged(false)
+                                                                    onAuthSuccess(null)
                                                                 },
                                                                 onAuthError = { msg ->
+                                                                    scope.launch { preferencesManager.clearPendingRegistrationSetup() }
                                                                     isLoading = false
+                                                                    onAuthInProgressChanged(false)
                                                                     errorMessage = msg
                                                                 },
                                                                 scope = scope,
                                                                 onAuthCancelled = {
+                                                                    scope.launch { preferencesManager.clearPendingRegistrationSetup() }
                                                                     isLoading = false
+                                                                    onAuthInProgressChanged(false)
                                                                     errorMessage = strings.authCancelledMsg
                                                                 }
                                                             )
@@ -850,6 +880,7 @@ fun AuthScreen(
                                                     onClick = {
                                                         errorMessage = null
                                                         successMessage = null
+                                                        scope.launch { preferencesManager.clearPendingRegistrationSetup() }
                                                         selectedTab = 0
                                                     },
                                                     modifier = Modifier.testTag("back_to_login_from_register")

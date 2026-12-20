@@ -100,7 +100,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.core.i18n.LocalAppLanguage
 import com.example.core.i18n.LocalAppStrings
+import com.example.core.i18n.profileExtendedStringsFor
 import com.example.core.security.HashUtils
 import com.example.data.local.NotificationEntity
 import com.example.data.model.CommunityPost
@@ -135,12 +137,19 @@ fun HomeScreen(
     notifications: List<NotificationEntity>,
     vaultCount: Int = 0,
     institutionsCount: Int = 0,
+    blockedUids: Set<String> = emptySet(),
+    mutedUids: Set<String> = emptySet(),
+    postsLimit: Long = 20L,
+    onLoadMorePosts: () -> Unit = {},
     onOpenVault: () -> Unit,
     onOpenAiAssistant: () -> Unit,
     onOpenCampus: () -> Unit,
+    onOpenProfile: (String) -> Unit = {},
+    onOpenHashtag: (String) -> Unit = {},
+    onNotificationClick: (NotificationEntity) -> Unit = {},
     onToggleLike: (CommunityPost) -> Unit,
     onSelectPostForComments: (String?) -> Unit,
-    onAddComment: (postId: String, text: String, onDone: () -> Unit) -> Unit,
+    onAddComment: (postId: String, text: String, postAuthorId: String, postTitle: String, onDone: () -> Unit) -> Unit,
     onUpdatePost: (postId: String, title: String, content: String, category: String, hashtagsRaw: String, onDone: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
     onDeletePost: (postId: String, onDone: () -> Unit) -> Unit = { _, _ -> },
     onMarkNotificationsRead: () -> Unit,
@@ -148,6 +157,8 @@ fun HomeScreen(
     onNotifySnackbar: (String) -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val currentLanguage = LocalAppLanguage.current
+    val extStrings = remember(currentLanguage) { profileExtendedStringsFor(currentLanguage) }
     val context = LocalContext.current
     val isDark = LocalIsDarkTheme.current
     var trendingOnly by remember { mutableStateOf(false) }
@@ -220,7 +231,7 @@ fun HomeScreen(
                                 }
                             }
                             Text(
-                                text = "${strings.homeGreetingPrefix} ${user?.displayName ?: "Innovator"}",
+                                text = "${strings.homeGreetingPrefix} ${user?.displayName ?: extStrings.defaultInnovatorName}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -339,7 +350,7 @@ fun HomeScreen(
                             modifier = Modifier.align(Alignment.TopStart),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            StatusPill(text = "Algeria • International", color = CyanAccent)
+                            StatusPill(text = extStrings.homeHeroBadge, color = CyanAccent)
                         }
 
                         Column(modifier = Modifier.align(Alignment.BottomStart)) {
@@ -559,10 +570,13 @@ fun HomeScreen(
                     }
                 }
                 is UiState.Success -> {
+                    val visiblePosts = postsState.data.filter {
+                        it.authorId !in blockedUids && it.authorId !in mutedUids
+                    }
                     val list = if (trendingOnly) {
-                        postsState.data.sortedByDescending { it.trendingScore }
+                        visiblePosts.sortedByDescending { it.trendingScore }
                     } else {
-                        postsState.data
+                        visiblePosts
                     }
                     if (list.isEmpty()) {
                         item {
@@ -578,6 +592,8 @@ fun HomeScreen(
                             CommunityPostCard(
                                 post = post,
                                 currentUserId = currentUserId,
+                                onAuthorClick = { onOpenProfile(post.authorId) },
+                                onHashtagClick = onOpenHashtag,
                                 onToggleLike = { onToggleLike(post) },
                                 onOpenComments = {
                                     activePostForComments = post
@@ -597,6 +613,16 @@ fun HomeScreen(
                                     { activePostToDelete = post }
                                 } else null
                             )
+                        }
+                        if (postsState.data.size >= postsLimit) {
+                            item {
+                                OutlinedButton(
+                                    onClick = onLoadMorePosts,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(extStrings.loadMoreButton)
+                                }
+                            }
                         }
                     }
                 }
@@ -703,6 +729,10 @@ fun HomeScreen(
                             }
                             GlassCard(
                                 modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    showNotificationsSheet = false
+                                    onNotificationClick(note)
+                                },
                                 elevatedGlow = !note.readFlag,
                                 contentPadding = PaddingValues(12.dp)
                             ) {
@@ -735,7 +765,7 @@ fun PostCommentsBottomSheet(
     post: CommunityPost,
     commentsState: UiState<List<PostComment>>,
     onDismiss: () -> Unit,
-    onAddComment: (postId: String, text: String, onDone: () -> Unit) -> Unit
+    onAddComment: (postId: String, text: String, postAuthorId: String, postTitle: String, onDone: () -> Unit) -> Unit
 ) {
     val strings = LocalAppStrings.current
     var commentInput by remember(post.id) { mutableStateOf("") }
@@ -812,7 +842,7 @@ fun PostCommentsBottomSheet(
                 TextButton(
                     onClick = {
                         if (commentInput.isNotBlank()) {
-                            onAddComment(post.id, commentInput) {
+                            onAddComment(post.id, commentInput, post.authorId, post.title) {
                                 commentInput = ""
                             }
                         }
@@ -1012,6 +1042,8 @@ fun DeletePostConfirmDialog(
 fun CommunityPostCard(
     post: CommunityPost,
     currentUserId: String,
+    onAuthorClick: (() -> Unit)? = null,
+    onHashtagClick: ((String) -> Unit)? = null,
     onToggleLike: () -> Unit,
     onOpenComments: () -> Unit,
     onShare: () -> Unit,
@@ -1043,7 +1075,10 @@ fun CommunityPostCard(
         )
         Spacer(modifier = Modifier.height(12.dp))
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = if (onAuthorClick != null && post.authorId.isNotBlank()) Modifier.clickable(onClick = onAuthorClick) else Modifier
+        ) {
             AvatarBadge(initials = post.authorName, size = 46.dp)
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -1152,7 +1187,8 @@ fun CommunityPostCard(
                 post.hashtags.forEach { tag ->
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = CyanAccent.copy(alpha = 0.10f)
+                        color = CyanAccent.copy(alpha = 0.10f),
+                        modifier = if (onHashtagClick != null) Modifier.clickable { onHashtagClick(tag) } else Modifier
                     ) {
                         Text(
                             text = tag,

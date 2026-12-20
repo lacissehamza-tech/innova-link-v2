@@ -5,14 +5,20 @@ import com.example.core.i18n.ArabicStrings
 import com.example.core.i18n.EnglishStrings
 import com.example.core.i18n.FrenchStrings
 import com.example.core.i18n.authAccountStringsFor
+import com.example.core.i18n.localizedLabel
+import com.example.core.i18n.profileExtendedStringsFor
 import com.example.core.i18n.stringsFor
+import com.example.core.search.SearchNormalizer
 import com.example.core.security.HashUtils
+import com.example.core.security.QrCodeGenerator
 import com.example.core.security.SecurityHashUtils
 import com.example.core.storage.FirebaseStorageHelper
 import com.example.core.storage.MediaUploadKind
 import com.example.data.model.AccessLevel
 import com.example.data.model.ApprovedViewer
 import com.example.data.model.AttachmentType
+import com.example.data.model.AudiencePolicy
+import com.example.data.model.AvailabilityStatus
 import com.example.data.model.CallSession
 import com.example.data.model.CallStatus
 import com.example.data.model.CallType
@@ -133,7 +139,7 @@ class InnovaUnitTests {
                 s.settingsPermissionsTitle, s.permissionCameraLabel, s.permissionMicLabel, s.permissionNotifLabel,
                 s.permissionGrantedStatus, s.permissionNeedsActionStatus, s.permissionOpenAppSettings,
                 s.profileDeleteAccount, s.profileDeleteConfirmTitle, s.profileDeleteConfirmBody, s.profileDeleteConfirmAction,
-                s.profileReauthRequired
+                s.profileReauthRequired, s.exploreMessagesDisabled, s.vaultShowAllButton, s.vaultShowLessButton
             )
             fields.forEach { value ->
                 assertTrue("Expected non-blank localized string", value.isNotBlank())
@@ -366,6 +372,100 @@ class InnovaUnitTests {
                 EmailAuthValidator.validateRegistration("Amira Benali", "amira@univ.dz", "123456", "123456", s)
             )
             assertNull(EmailAuthValidator.validateLogin("amira@univ.dz", "123456", s))
+        }
+    }
+
+    @Test
+    fun searchNormalizer_normalizesArabicVariantsHandlesHashtagsAndTokens() {
+        assertEquals("ابتكار", SearchNormalizer.normalizeForSearch("إِبْتِكَار"))
+        assertEquals("جامعه خنشله", SearchNormalizer.normalizeForSearch("جامعة خنشلة"))
+        assertEquals("amirabenali", SearchNormalizer.normalizeUsername("@Amira-Benali!"))
+        assertEquals("amira_benali", SearchNormalizer.normalizeUsername("@amira_benali!"))
+        assertTrue(SearchNormalizer.isValidUsername("amira_dz_01"))
+        assertFalse(SearchNormalizer.isValidUsername("ab"))
+
+        val tokens = SearchNormalizer.buildSearchTokens(
+            "جامعة عباس لغرور خنشلة",
+            "@amira_benali",
+            "#Decision1275"
+        )
+        assertTrue(tokens.contains("amira_benali"))
+        assertTrue(tokens.contains("@amira_benali"))
+        assertTrue(tokens.contains("#decision1275"))
+        assertTrue(tokens.contains("خنشله"))
+
+        assertTrue(
+            SearchNormalizer.matchesQuery(
+                "جامعة خنشلة",
+                "مخبر البحث بجامعة عباس لغرور خنشلة"
+            )
+        )
+        assertFalse(SearchNormalizer.matchesQuery("blockchain", "LoRaWAN Agriculture"))
+    }
+
+    @Test
+    fun vaultChainedHashAndQrCodeGenerator_produceDeterministicValidOutputs() {
+        val rootHash = SecurityHashUtils.sha256Text("root-v1")
+        val v2 = SecurityHashUtils.computeChainedVersionHash(
+            vaultId = "vault_99",
+            versionNumber = 2,
+            prevHashSha256 = rootHash,
+            title = "Smart Solar Node v2",
+            description = "Added dual MPPT telemetry",
+            attachmentHashes = listOf(SecurityHashUtils.sha256Text("schematic")),
+            attachmentNames = listOf("schematic.pdf")
+        )
+        val v2Repeat = SecurityHashUtils.computeChainedVersionHash(
+            vaultId = "vault_99",
+            versionNumber = 2,
+            prevHashSha256 = rootHash,
+            title = "Smart Solar Node v2",
+            description = "Added dual MPPT telemetry",
+            attachmentHashes = listOf(SecurityHashUtils.sha256Text("schematic")),
+            attachmentNames = listOf("schematic.pdf")
+        )
+        val v3DifferentPrev = SecurityHashUtils.computeChainedVersionHash(
+            vaultId = "vault_99",
+            versionNumber = 2,
+            prevHashSha256 = SecurityHashUtils.sha256Text("tampered"),
+            title = "Smart Solar Node v2",
+            description = "Added dual MPPT telemetry",
+            attachmentHashes = listOf(SecurityHashUtils.sha256Text("schematic")),
+            attachmentNames = listOf("schematic.pdf")
+        )
+        assertTrue(SecurityHashUtils.isValidSha256Hex(v2))
+        assertEquals(v2, v2Repeat)
+        assertNotEquals(v2, v3DifferentPrev)
+
+        val payload = "INNOVA|INN-DZ-2026-AB12CD|$v2"
+        val qr1 = QrCodeGenerator.encode(payload)
+        val qr2 = QrCodeGenerator.encode(payload)
+        assertEquals(qr1, qr2)
+        assertTrue(qr1.size in 21..41)
+        // Verify top-left finder pattern center (3,3) and corners are dark
+        assertTrue(qr1.get(0, 0))
+        assertTrue(qr1.get(3, 3))
+        assertTrue(qr1.get(0, qr1.size - 1))
+        assertTrue(qr1.get(qr1.size - 1, 0))
+    }
+
+    @Test
+    fun profileExtendedStrings_areCompleteAcrossLocalesAndEnums() {
+        AppLanguage.entries.forEach { lang ->
+            val ext = profileExtendedStringsFor(lang)
+            assertTrue(ext.fullNameLabel.isNotBlank())
+            assertTrue(ext.usernameLabel.isNotBlank())
+            assertTrue(ext.accountSecurityTitle.isNotBlank())
+            assertTrue(ext.privacyGranularTitle.isNotBlank())
+            assertTrue(ext.vaultExportPdfButton.isNotBlank())
+            assertTrue(ext.vaultVerifyButton.isNotBlank())
+            assertTrue(ext.vaultNdaGateTitle.isNotBlank())
+            AvailabilityStatus.entries.forEach { status ->
+                assertTrue(status.localizedLabel(ext).isNotBlank())
+            }
+            AudiencePolicy.entries.forEach { policy ->
+                assertTrue(policy.localizedLabel(ext).isNotBlank())
+            }
         }
     }
 }

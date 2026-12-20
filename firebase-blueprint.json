@@ -7,15 +7,24 @@
       "properties": {
         "userId": { "type": "string" },
         "displayName": { "type": "string" },
+        "username": { "type": "string" },
         "email": { "type": "string" },
         "photoUrl": { "type": "string" },
+        "coverUrl": { "type": "string" },
         "profileType": { "type": "string", "enum": ["STUDENT", "RESEARCHER", "DEVELOPER", "ENTREPRENEUR", "INVESTOR", "INSTITUTION"] },
         "university": { "type": "string" },
         "institutionId": { "type": "string" },
         "specialization": { "type": "string" },
         "bio": { "type": "string" },
+        "city": { "type": "string" },
+        "country": { "type": "string" },
+        "spokenLanguages": { "type": "array" },
+        "availabilityStatus": { "type": "string", "enum": ["NONE", "OPEN_TO_COLLAB", "SEEKING_FUNDING", "MENTORING", "HIRING"] },
         "skills": { "type": "array" },
         "interests": { "type": "array" },
+        "experience": { "type": "array" },
+        "education": { "type": "array" },
+        "externalLinks": { "type": "object" },
         "verificationStatus": { "type": "string", "enum": ["UNVERIFIED", "PENDING", "VERIFIED", "REJECTED"] },
         "verificationDocLabel": { "type": "string" },
         "verificationDocUrl": { "type": "string" },
@@ -23,9 +32,16 @@
         "privacyAllowMessages": { "type": "boolean" },
         "privacyAiConsent": { "type": "boolean" },
         "privacyAnalyticsOptIn": { "type": "boolean" },
+        "showEmailOnProfile": { "type": "boolean" },
+        "showPublicVault": { "type": "boolean" },
+        "showCareerTimeline": { "type": "boolean" },
+        "showOnlineStatus": { "type": "boolean" },
+        "whoCanMessage": { "type": "string", "enum": ["EVERYONE", "FOLLOWERS", "NOBODY"] },
+        "whoCanMention": { "type": "string", "enum": ["EVERYONE", "FOLLOWERS", "NOBODY"] },
         "biometricLockEnabled": { "type": "boolean" },
         "preferredLanguage": { "type": "string", "enum": ["AR", "FR", "EN"] },
         "subscriptionTier": { "type": "string", "enum": ["FREE", "PRO", "INSTITUTIONAL"] },
+        "followingCount": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -77,6 +93,7 @@
         "skills": { "type": "array" },
         "verified": { "type": "boolean" },
         "discoverable": { "type": "boolean" },
+        "allowMessages": { "type": "boolean" },
         "followersCount": { "type": "integer" },
         "followerUids": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -299,8 +316,53 @@
       },
       "required": ["conversationId", "memberUids", "initiatorId", "initiatorName", "callType", "status", "provider", "roomSlug", "roomUrl", "createdAt", "updatedAt"]
     }
+    "UsernameHandle": {
+      "title": "UsernameHandle",
+      "description": "Unique @username reservation mapping to owner UID",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "createdAt", "updatedAt"]
+    },
+    "VaultVersion": {
+      "title": "VaultVersion",
+      "description": "Immutable hash-chained revision of an InnovationVault item",
+      "type": "object",
+      "properties": {
+        "vaultId": { "type": "string" },
+        "versionNumber": { "type": "integer" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "prevHashSha256": { "type": "string" },
+        "contentHashSha256": { "type": "string" },
+        "createdAtServer": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vaultId", "versionNumber", "title", "description", "prevHashSha256", "contentHashSha256", "createdAtServer"]
+    },
+    "VaultAuditLog": {
+      "title": "VaultAuditLog",
+      "description": "Immutable NDA and reviewer access audit log for InnovationVault",
+      "type": "object",
+      "properties": {
+        "vaultId": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "action": { "type": "string", "enum": ["VIEWED", "NDA_ACCEPTED", "EXPORTED_PDF", "VERIFIED_HASH", "VIEWER_ADDED"] },
+        "ndaAccepted": { "type": "boolean" },
+        "createdAtServer": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vaultId", "actorUid", "actorName", "action", "createdAtServer"]
+    }
   },
   "firestore": {
+    "/usernames/{handle}": {
+      "schema": { "$ref": "#/entities/UsernameHandle" },
+      "description": "Unique @username handle reservations"
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserAccount" },
       "description": "Owner-isolated private user settings, PII, and verification state"
@@ -308,6 +370,18 @@
     "/users/{userId}/fcm_tokens/{tokenId}": {
       "schema": { "$ref": "#/entities/FcmToken" },
       "description": "Owner-isolated FCM registration tokens for push notifications"
+    },
+    "/users/{userId}/following/{targetUid}": {
+      "schema": { "type": "object" },
+      "description": "Owner-isolated list of followed innovators"
+    },
+    "/users/{userId}/blocked_users/{targetUid}": {
+      "schema": { "type": "object" },
+      "description": "Owner-isolated blocked users enforced by messaging and follow rules"
+    },
+    "/users/{userId}/notifications/{notifId}": {
+      "schema": { "type": "object" },
+      "description": "Cloud notification inbox scoped to owner"
     },
     "/verification_requests/{requestId}": {
       "schema": { "$ref": "#/entities/VerificationRequest" },
@@ -321,6 +395,10 @@
       "schema": { "$ref": "#/entities/PublicProfile" },
       "description": "Community-discoverable public innovator profiles"
     },
+    "/public_profiles/{userId}/followers/{followerUid}": {
+      "schema": { "type": "object" },
+      "description": "Scalable followers subcollection per public profile"
+    },
     "/vault_projects/{projectId}": {
       "schema": { "$ref": "#/entities/VaultProject" },
       "description": "Legacy timestamped innovation protection vault records"
@@ -333,9 +411,21 @@
       "schema": { "$ref": "#/entities/ApprovedViewer" },
       "description": "Authorized reviewers granted confidential read access to a Vault item"
     },
+    "/innovation_vault/{vaultId}/versions/{versionId}": {
+      "schema": { "$ref": "#/entities/VaultVersion" },
+      "description": "Immutable cryptographic hash-chained version history"
+    },
+    "/innovation_vault/{vaultId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/VaultAuditLog" },
+      "description": "Immutable NDA acceptance & reviewer audit log"
+    },
     "/posts/{postId}": {
       "schema": { "$ref": "#/entities/CommunityPost" },
       "description": "Innovation community feed posts"
+    },
+    "/posts/{postId}/likes/{likerUid}": {
+      "schema": { "type": "object" },
+      "description": "Per-user post likes subcollection"
     },
     "/posts/{postId}/comments/{commentId}": {
       "schema": { "$ref": "#/entities/PostComment" },
@@ -345,9 +435,17 @@
       "schema": { "$ref": "#/entities/CollaborationRequest" },
       "description": "Collaboration network requests and skill matching"
     },
+    "/collaborations/{collabId}/applicants/{applicantUid}": {
+      "schema": { "type": "object" },
+      "description": "Applicant profiles and PENDING/ACCEPTED/REJECTED review status"
+    },
     "/institutions/{institutionId}": {
       "schema": { "$ref": "#/entities/Institution" },
       "description": "Universities, incubators, labs, companies, and government spaces"
+    },
+    "/institutions/{institutionId}/discussions/{msgId}": {
+      "schema": { "type": "object" },
+      "description": "Institution community discussion messages"
     },
     "/conversations/{conversationId}": {
       "schema": { "$ref": "#/entities/Conversation" },

@@ -165,18 +165,24 @@ class InnovaMessagingService : FirebaseMessagingService() {
 
         val uid = FirebaseBootstrap.safeCurrentUser()?.uid
         if (uid != null && body.isNotBlank()) {
+            val remoteId = message.messageId ?: message.data["notifId"] ?: ""
+            val targetId = conversationId ?: vaultId ?: message.data["targetId"] ?: ""
             serviceScope.launch {
                 try {
-                    InnovaDatabase.getInstance(applicationContext)
-                        .notificationDao()
-                        .insert(
+                    val dao = InnovaDatabase.getInstance(applicationContext).notificationDao()
+                    if (remoteId.isBlank() || !dao.existsByRemoteId(uid, remoteId)) {
+                        dao.insert(
                             NotificationEntity(
                                 userId = uid,
                                 title = title,
                                 body = body,
-                                type = type
+                                type = type,
+                                remoteId = remoteId,
+                                targetRoute = targetRoute,
+                                targetId = targetId
                             )
                         )
+                    }
                 } catch (e: Exception) {
                     Log.w("InnovaMessagingService", "Failed storing local notification", e)
                 }

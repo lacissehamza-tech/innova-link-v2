@@ -110,12 +110,12 @@ test("UserAccount PII isolation & anti-escalation", async () => {
   );
 });
 
-test("Innovation Vault: strict owner isolation, immutability, and query alignment", async () => {
+test("Legacy vault_projects collection: deprecated and completely locked", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const now = new Date(Date.now() - 5000);
 
-  await assertSucceeds(
+  await assertFails(
     aliceDb.collection("vault_projects").doc("vault_1").set({
       ownerId: ALICE_UID,
       ownerName: "Amira Benali",
@@ -124,9 +124,6 @@ test("Innovation Vault: strict owner isolation, immutability, and query alignmen
       description: "Solar-powered soil moisture telemetry system tailored for Khenchela cedar and olive groves.",
       category: "AgriTech",
       accessLevel: "PRIVATE",
-      sharedInstitutionIds: ["univ_khenchela"],
-      sharedInstitutionNames: ["Abbas Laghrour University"],
-      attachmentNames: ["architecture_v1.pdf"],
       sha256Digest: "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4",
       disclaimerAccepted: true,
       createdAt: now,
@@ -134,30 +131,17 @@ test("Innovation Vault: strict owner isolation, immutability, and query alignmen
     })
   );
 
-  // Filtered owner query succeeds; unfiltered query fails
-  await assertSucceeds(aliceDb.collection("vault_projects").where("ownerId", "==", ALICE_UID).get());
-  await assertFails(aliceDb.collection("vault_projects").get());
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("vault_projects").doc("legacy_1").set({
+      ownerId: ALICE_UID,
+      title: "Legacy project",
+    });
+  });
 
-  // Bob cannot read Alice's PRIVATE vault project
-  await assertFails(bobDb.collection("vault_projects").doc("vault_1").get());
-
-  // Alice cannot alter immutable referenceCode or sha256Digest
-  await assertFails(
-    aliceDb.collection("vault_projects").doc("vault_1").update({
-      referenceCode: "FAKE-CODE",
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-
-  // Alice can share with selected institution
-  await assertSucceeds(
-    aliceDb.collection("vault_projects").doc("vault_1").update({
-      accessLevel: "INSTITUTIONAL",
-      sharedInstitutionIds: ["univ_abbas_laghrour", "inc_khenchela_tech"],
-      sharedInstitutionNames: ["Abbas Laghrour University, Khenchela", "Aures Digital Innovation Incubator"],
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
+  await assertFails(aliceDb.collection("vault_projects").doc("legacy_1").get());
+  await assertFails(aliceDb.collection("vault_projects").where("ownerId", "==", ALICE_UID).get());
+  await assertFails(bobDb.collection("vault_projects").doc("legacy_1").get());
+  await assertFails(aliceDb.collection("vault_projects").doc("legacy_1").delete());
 });
 
 test("Public Profiles: discoverable filter, follow updates, and verification immutability", async () => {
@@ -796,6 +780,514 @@ test("Subscription upgrade requests: owner PENDING submit, non-admin approval bl
   await assertSucceeds(
     adminDb.collection("users").doc(ALICE_UID).update({
       subscriptionTier: "PRO",
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test("Public Profiles allowMessages privacy enforcement blocks unauthorized private chats", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 3000);
+
+  // Alice creates profile with allowMessages = false
+  await assertSucceeds(
+    aliceDb.collection("public_profiles").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Amira Benali",
+      profileType: "RESEARCHER",
+      university: "Abbas Laghrour University, Khenchela",
+      specialization: "AI",
+      bio: "Researcher",
+      skills: ["Kotlin"],
+      verified: false,
+      discoverable: true,
+      allowMessages: false,
+      followersCount: 0,
+      followerUids: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Bob cannot tamper with Alice's allowMessages flag
+  await assertFails(
+    bobDb.collection("public_profiles").doc(ALICE_UID).update({
+      allowMessages: true,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Bob is denied creating a PRIVATE 1-to-1 conversation with Alice while allowMessages == false
+  await assertFails(
+    bobDb.collection("conversations").doc("conv_blocked").set({
+      title: "Amira Benali",
+      type: "PRIVATE",
+      memberUids: [ALICE_UID, BOB_UID],
+      memberNames: ["Amira Benali", "Yacine Mansouri"],
+      lastMessage: "",
+      lastSenderId: BOB_UID,
+      createdAt: new Date(Date.now() - 1000),
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Alice enables allowMessages = true -> Bob can now initiate private chat
+  await assertSucceeds(
+    aliceDb.collection("public_profiles").doc(ALICE_UID).update({
+      allowMessages: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("conversations").doc("conv_allowed").set({
+      title: "Amira Benali",
+      type: "PRIVATE",
+      memberUids: [ALICE_UID, BOB_UID],
+      memberNames: ["Amira Benali", "Yacine Mansouri"],
+      lastMessage: "",
+      lastSenderId: BOB_UID,
+      createdAt: new Date(Date.now() - 200),
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+});
+
+test("Anti-tampering: arbitrary likesCount/followersCount spoofing and foreign UID injection blocked", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 3000);
+
+  await assertSucceeds(
+    aliceDb.collection("posts").doc("post_sec").set({
+      authorId: ALICE_UID,
+      authorName: "Amira Benali",
+      authorRole: "RESEARCHER",
+      title: "Secure Counter Test",
+      content: "Testing atomic +/-1 likes enforcement.",
+      category: "Security",
+      visibility: "PUBLIC",
+      likesCount: 0,
+      likedByUids: [],
+      commentsCount: 0,
+      trendingScore: 1,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Bob cannot inflate likesCount to 500
+  await assertFails(
+    bobDb.collection("posts").doc("post_sec").update({
+      likesCount: 500,
+      likedByUids: [BOB_UID],
+      trendingScore: 500,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Bob cannot inject someone else's UID into likedByUids
+  await assertFails(
+    bobDb.collection("posts").doc("post_sec").update({
+      likesCount: 1,
+      likedByUids: ["fake_uid_99"],
+      trendingScore: 2,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Bob's valid +1 like succeeds
+  await assertSucceeds(
+    bobDb.collection("posts").doc("post_sec").update({
+      likesCount: 1,
+      likedByUids: [BOB_UID],
+      trendingScore: 2,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+
+test("@Username reservation uniqueness, blocking enforcement, Collab applicants & Vault 2.0 versions/NDA audit", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const VALID_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+  const NEXT_SHA256 = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+  const now = new Date(Date.now() - 3000);
+
+  // 1. Unique @username reservation
+  await assertFails(
+    aliceDb.collection("usernames").doc("Invalid Handle!").set({
+      userId: ALICE_UID,
+      username: "Invalid Handle!",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("usernames").doc("amira_dz").set({
+      userId: ALICE_UID,
+      username: "amira_dz",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  // Bob cannot steal or delete Alice's @username
+  await assertFails(bobDb.collection("usernames").doc("amira_dz").delete());
+
+  // 2. Blocking prevents private chat creation
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("blocked_users").doc(BOB_UID).set({
+      blockedUid: BOB_UID,
+      displayName: "Yacine",
+      createdAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("conversations").doc("conv_blocked_user").set({
+      title: "Amira",
+      type: "PRIVATE",
+      memberUids: [ALICE_UID, BOB_UID],
+      lastSenderId: BOB_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // 3. Collaboration applicants lifecycle
+  await assertSucceeds(
+    aliceDb.collection("collaborations").doc("collab_app_1").set({
+      ownerId: ALICE_UID,
+      ownerName: "Amira Benali",
+      projectTitle: "AI Irrigation Mesh",
+      summary: "Low-power LoRaWAN sensor mesh across Khenchela.",
+      targetAudience: "ALL",
+      status: "OPEN",
+      visibility: "PUBLIC",
+      applicantUids: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("collaborations").doc("collab_app_1").collection("applicants").doc(BOB_UID).set({
+      collabId: "collab_app_1",
+      applicantUid: BOB_UID,
+      applicantName: "Yacine",
+      message: "Firmware & LoRaWAN engineer ready to join.",
+      status: "PENDING",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  // Bob cannot self-approve his application
+  await assertFails(
+    bobDb.collection("collaborations").doc("collab_app_1").collection("applicants").doc(BOB_UID).update({
+      status: "ACCEPTED",
+      updatedAt: serverTimestamp(),
+    })
+  );
+  // Owner Alice approves Bob
+  await assertSucceeds(
+    aliceDb.collection("collaborations").doc("collab_app_1").collection("applicants").doc(BOB_UID).update({
+      status: "ACCEPTED",
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // 4. Vault 2.0 immutable versions + NDA audit logs
+  await assertSucceeds(
+    aliceDb.collection("innovation_vault").doc("iv_chain_1").set({
+      ownerUid: ALICE_UID,
+      ownerName: "Amira Benali",
+      referenceCode: "INN-DZ-2026-CC22DD",
+      title: "Edge Sensor v1",
+      description: "Initial architecture with SHA-256 chain proof.",
+      category: "AgriTech",
+      accessLevel: "PRIVATE",
+      contentHashSha256: VALID_SHA256,
+      currentVersion: 1,
+      latestVersionHash: VALID_SHA256,
+      ndaRequired: true,
+      disclaimerAccepted: true,
+      createdAtServer: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("innovation_vault").doc("iv_chain_1").collection("versions").doc("v2").set({
+      vaultId: "iv_chain_1",
+      versionNumber: 2,
+      title: "Edge Sensor v2",
+      description: "Added LoRaWAN gateway schematic and solar charge controller.",
+      prevHashSha256: VALID_SHA256,
+      contentHashSha256: NEXT_SHA256,
+      createdAtServer: serverTimestamp(),
+    })
+  );
+  // Immutable version cannot be edited or deleted
+  await assertFails(
+    aliceDb.collection("innovation_vault").doc("iv_chain_1").collection("versions").doc("v2").delete()
+  );
+  await assertSucceeds(
+    aliceDb.collection("innovation_vault").doc("iv_chain_1").collection("approved_viewers").doc(BOB_UID).set({
+      viewerUid: BOB_UID,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("innovation_vault").doc("iv_chain_1").collection("audit_logs").doc("log_nda_bob").set({
+      vaultId: "iv_chain_1",
+      actorUid: BOB_UID,
+      actorName: "Yacine",
+      action: "NDA_ACCEPTED",
+      ndaAccepted: true,
+      createdAtServer: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("innovation_vault").doc("iv_chain_1").collection("audit_logs").get()
+  );
+});
+
+test("Hardening regressions: block SYSTEM notif spoofing, block private follower writes, rich profile follow under 1000-expr limit, parent conv membership, coInventor listing & public vault audit", async () => {
+  const EVE_UID = "eve_outsider_hardening";
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const eveDb = testEnv.authenticatedContext(EVE_UID).firestore();
+  const VALID_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+  const now = new Date(Date.now() - 3000);
+
+  // 1. Notifications: client cannot spoof SYSTEM / ADMIN / VERIFICATION; valid LIKE allowed
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("notifications").doc("n_sys").set({
+      userId: ALICE_UID,
+      title: "Fake Admin Alert",
+      body: "Your account is suspended",
+      type: "SYSTEM",
+      read: false,
+      createdAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("users").doc(ALICE_UID).collection("notifications").doc("n_like").set({
+      userId: ALICE_UID,
+      title: "Yacine",
+      body: "Liked your post",
+      type: "LIKE",
+      targetRoute: "home",
+      targetId: "post_1",
+      read: false,
+      createdAt: serverTimestamp(),
+    })
+  );
+
+  // 2. Private profile blocks followers subcollection writes; rich discoverable profile follow succeeds
+  await assertSucceeds(
+    aliceDb.collection("public_profiles").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Amira Benali",
+      username: "amira_dz",
+      photoUrl: "https://example.com/p.jpg",
+      coverUrl: "https://example.com/c.jpg",
+      profileType: "RESEARCHER",
+      university: "Abbas Laghrour University, Khenchela",
+      specialization: "Artificial Intelligence",
+      bio: "Researcher in smart agriculture and embedded AI systems.",
+      city: "Khenchela",
+      country: "Algeria",
+      spokenLanguages: ["AR", "FR", "EN"],
+      availabilityStatus: "OPEN_TO_COLLAB",
+      skills: ["Kotlin", "Python", "TensorFlow", "IoT"],
+      interests: ["AgriTech", "Robotics", "Energy"],
+      experience: [{ title: "Researcher", org: "ULAK" }],
+      education: [{ degree: "PhD", school: "ULAK" }],
+      externalLinks: { github: "https://github.com/example" },
+      verified: false,
+      discoverable: false,
+      allowMessages: true,
+      showPublicVault: true,
+      showCareerTimeline: true,
+      showOnlineStatus: true,
+      whoCanMessage: "EVERYONE",
+      whoCanMention: "EVERYONE",
+      followersCount: 0,
+      followingCount: 0,
+      followerUids: [],
+      searchTokens: ["amira", "benali", "khenchela", "ai"],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Bob CANNOT follow or write followers subcollection when discoverable == false
+  await assertFails(
+    bobDb.collection("public_profiles").doc(ALICE_UID).collection("followers").doc(BOB_UID).set({
+      uid: BOB_UID,
+      displayName: "Yacine",
+      createdAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    bobDb.collection("public_profiles").doc(ALICE_UID).update({
+      followersCount: 1,
+      followerUids: [BOB_UID],
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Alice switches discoverable -> true -> Bob's follow toggle + follower doc succeed smoothly
+  await assertSucceeds(
+    aliceDb.collection("public_profiles").doc(ALICE_UID).update({
+      discoverable: true,
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("public_profiles").doc(ALICE_UID).update({
+      followersCount: 1,
+      followerUids: [BOB_UID],
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("public_profiles").doc(ALICE_UID).collection("followers").doc(BOB_UID).set({
+      uid: BOB_UID,
+      displayName: "Yacine",
+      createdAt: serverTimestamp(),
+    })
+  );
+
+  // 3. Conversations: outsider cannot spoof memberUids in messages/calls; group delete restricted
+  await assertSucceeds(
+    aliceDb.collection("conversations").doc("conv_grp_sec").set({
+      title: "Team Alpha",
+      type: "GROUP",
+      memberUids: [ALICE_UID, BOB_UID],
+      lastSenderId: ALICE_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    eveDb.collection("conversations").doc("conv_grp_sec").collection("messages").doc("m_spoof").set({
+      conversationId: "conv_grp_sec",
+      memberUids: [ALICE_UID, BOB_UID, EVE_UID],
+      senderId: EVE_UID,
+      senderName: "Eve",
+      text: "Spoofed message",
+      attachmentType: "TEXT",
+      readByUids: [EVE_UID],
+      createdAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    eveDb.collection("conversations").doc("conv_grp_sec").collection("calls").doc("c_spoof").set({
+      conversationId: "conv_grp_sec",
+      memberUids: [ALICE_UID, BOB_UID, EVE_UID],
+      initiatorId: EVE_UID,
+      initiatorName: "Eve",
+      callType: "AUDIO",
+      status: "RINGING",
+      provider: "JITSI_MEET",
+      roomSlug: "InnovaLink-spoof-room",
+      roomUrl: "https://meet.jit.si/InnovaLink-spoof-room",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  // Bob (non-lastSenderId member) cannot delete Alice's GROUP conversation
+  await assertFails(bobDb.collection("conversations").doc("conv_grp_sec").delete());
+
+  // 4. Messages readByUids update strictly atomic toggle
+  await assertSucceeds(
+    aliceDb.collection("conversations").doc("conv_grp_sec").collection("messages").doc("m_ok").set({
+      conversationId: "conv_grp_sec",
+      memberUids: [ALICE_UID, BOB_UID],
+      senderId: ALICE_UID,
+      senderName: "Amira",
+      text: "Hello team",
+      attachmentType: "TEXT",
+      readByUids: [ALICE_UID],
+      createdAt: serverTimestamp(),
+    })
+  );
+  // Cannot erase Alice's read receipt
+  await assertFails(
+    bobDb.collection("conversations").doc("conv_grp_sec").collection("messages").doc("m_ok").update({
+      readByUids: [BOB_UID],
+    })
+  );
+  // Atomic add of Bob succeeds
+  await assertSucceeds(
+    bobDb.collection("conversations").doc("conv_grp_sec").collection("messages").doc("m_ok").update({
+      readByUids: [ALICE_UID, BOB_UID],
+    })
+  );
+
+  // 5. Innovation Vault: co-inventor can list & read versions; public viewer can log NDA/VIEWED
+  await assertSucceeds(
+    aliceDb.collection("innovation_vault").doc("iv_pub_1").set({
+      ownerUid: ALICE_UID,
+      ownerName: "Amira Benali",
+      referenceCode: "INN-DZ-2026-PUB111",
+      title: "Public Solar Inverter",
+      description: "Open-preview reference architecture with verifiable timestamp.",
+      category: "CleanTech",
+      accessLevel: "PUBLIC",
+      coInventorUids: [BOB_UID],
+      contentHashSha256: VALID_SHA256,
+      disclaimerAccepted: true,
+      createdAtServer: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("innovation_vault").where("coInventorUids", "array-contains", BOB_UID).get()
+  );
+  await assertSucceeds(
+    eveDb.collection("innovation_vault").doc("iv_pub_1").collection("audit_logs").doc("eve_view").set({
+      vaultId: "iv_pub_1",
+      actorUid: EVE_UID,
+      actorName: "Eve",
+      action: "VIEWED",
+      createdAtServer: serverTimestamp(),
+    })
+  );
+  // Outsider cannot forge VIEWER_ADDED on public vault
+  await assertFails(
+    eveDb.collection("innovation_vault").doc("iv_pub_1").collection("audit_logs").doc("eve_bad").set({
+      vaultId: "iv_pub_1",
+      actorUid: EVE_UID,
+      actorName: "Eve",
+      action: "VIEWER_ADDED",
+      createdAtServer: serverTimestamp(),
+    })
+  );
+  // Outsider cannot read audit_logs
+  await assertFails(eveDb.collection("innovation_vault").doc("iv_pub_1").collection("audit_logs").get());
+
+  // 6. Collaborations: owner cannot self-apply
+  await assertSucceeds(
+    aliceDb.collection("collaborations").doc("collab_self_1").set({
+      ownerId: ALICE_UID,
+      ownerName: "Amira",
+      projectTitle: "AI Telemetry Lab",
+      summary: "Seeking embedded firmware collaborator for field testing.",
+      targetAudience: "ALL",
+      status: "OPEN",
+      visibility: "PUBLIC",
+      applicantUids: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("collaborations").doc("collab_self_1").collection("applicants").doc(ALICE_UID).set({
+      collabId: "collab_self_1",
+      applicantUid: ALICE_UID,
+      applicantName: "Amira",
+      status: "PENDING",
+      createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     })
   );

@@ -633,3 +633,100 @@ fun AvatarBadge(
         )
     }
 }
+
+@Composable
+fun QrMatrixCanvas(
+    matrix: com.example.core.security.QrCodeGenerator.QrMatrix,
+    modifier: Modifier = Modifier,
+    darkColor: Color = Color(0xFF0A161E),
+    lightColor: Color = Color.White
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = lightColor,
+        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.45f))
+    ) {
+        androidx.compose.foundation.Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp)
+        ) {
+            val moduleCount = matrix.size.coerceAtLeast(1)
+            val moduleSize = minOf(size.width, size.height) / moduleCount.toFloat()
+            val offsetX = (size.width - moduleSize * moduleCount) / 2f
+            val offsetY = (size.height - moduleSize * moduleCount) / 2f
+            for (r in 0 until moduleCount) {
+                for (c in 0 until moduleCount) {
+                    if (matrix.get(r, c)) {
+                        drawRect(
+                            color = darkColor,
+                            topLeft = Offset(offsetX + c * moduleSize, offsetY + r * moduleSize),
+                            size = androidx.compose.ui.geometry.Size(moduleSize + 0.35f, moduleSize + 0.35f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ProfileCompletenessBar(
+    progress: Float,
+    title: String,
+    completeLabel: String,
+    modifier: Modifier = Modifier
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    val animated by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+        label = "profile_completeness"
+    )
+    val percent = (clamped * 100).toInt()
+    val accent = when {
+        percent >= 90 -> EmeraldSuccess
+        percent >= 60 -> CyanAccent
+        else -> AmberWarning
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (percent >= 100) completeLabel else title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "$percent%",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = accent
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animated)
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.horizontalGradient(listOf(ElectricBlue, accent))
+                    )
+            )
+        }
+    }
+}
+

@@ -14,13 +14,17 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() && (
-        request.auth.token.admin == true ||
+        request.auth.token.get('admin', false) == true ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsernameHandle(handle) {
+      return handle is string && handle.matches('^[a-z0-9_]{3,24}$');
     }
 
     function incoming() {
@@ -32,22 +36,88 @@ service cloud.firestore {
     }
 
     function isValidStringList(listVal, maxLen) {
-      return listVal is list && listVal.size() <= maxLen && (listVal.size() == 0 || listVal[0] is string);
+      return listVal is list &&
+             listVal.size() <= maxLen &&
+             (listVal.size() == 0 || (listVal[0] is string && listVal[listVal.size() - 1] is string));
+    }
+
+    function isValidEntryList(listVal, maxLen) {
+      return listVal is list &&
+             listVal.size() <= maxLen &&
+             (listVal.size() == 0 || listVal[0] is map);
+    }
+
+    function isValidStringMap(mapVal, maxKeys) {
+      return mapVal is map && mapVal.size() <= maxKeys;
+    }
+
+    function isBlockedEitherWay(uidA, uidB) {
+      return exists(/databases/$(database)/documents/users/$(uidA)/blocked_users/$(uidB)) ||
+             exists(/databases/$(database)/documents/users/$(uidB)/blocked_users/$(uidA));
+    }
+
+    function isFollowingUser(followerUid, targetUid) {
+      return exists(/databases/$(database)/documents/public_profiles/$(targetUid)/followers/$(followerUid)) ||
+             (
+               exists(/databases/$(database)/documents/public_profiles/$(targetUid)) &&
+               'followerUids' in get(/databases/$(database)/documents/public_profiles/$(targetUid)).data &&
+               followerUid in get(/databases/$(database)/documents/public_profiles/$(targetUid)).data.followerUids
+             );
+    }
+
+    // Atomic single-UID toggle check preventing arbitrary counter/array tampering
+    function isAtomicUidListToggle(oldList, newList, maxSize, uid) {
+      return oldList is list &&
+             newList is list &&
+             newList.size() <= maxSize &&
+             (
+               (
+                 !(uid in oldList) &&
+                 (uid in newList) &&
+                 newList.size() == oldList.size() + 1 &&
+                 newList.hasAll(oldList)
+               ) ||
+               (
+                 (uid in oldList) &&
+                 !(uid in newList) &&
+                 newList.size() + 1 == oldList.size() &&
+                 oldList.hasAll(newList)
+               )
+             );
+    }
+
+    function isAtomicCounterMatch(oldCount, newCount, oldList, newList) {
+      return oldCount is int &&
+             newCount is int &&
+             newCount >= 0 &&
+             (
+               (newList.size() == oldList.size() + 1 && newCount == oldCount + 1) ||
+               (newList.size() + 1 == oldList.size() && oldCount > 0 && newCount == oldCount - 1)
+             );
     }
 
     // --- ENTITY VALIDATORS ---
     function isValidUserAccount(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('username' in data) || (data.username is string && (data.username == '' || isValidUsernameHandle(data.username)))) &&
              (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
              (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000)) &&
+             (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 1000)) &&
              data.profileType in ['STUDENT', 'RESEARCHER', 'DEVELOPER', 'ENTREPRENEUR', 'INVESTOR', 'INSTITUTION'] &&
              (!('university' in data) || (data.university is string && data.university.size() <= 160)) &&
              (!('institutionId' in data) || (data.institutionId is string && data.institutionId.size() <= 128)) &&
              (!('specialization' in data) || (data.specialization is string && data.specialization.size() <= 160)) &&
              (!('bio' in data) || (data.bio is string && data.bio.size() <= 600)) &&
-             (!('skills' in data) || isValidStringList(data.skills, 15)) &&
-             (!('interests' in data) || isValidStringList(data.interests, 15)) &&
+             (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+             (!('country' in data) || (data.country is string && data.country.size() <= 80)) &&
+             (!('spokenLanguages' in data) || isValidStringList(data.spokenLanguages, 10)) &&
+             (!('availabilityStatus' in data) || data.availabilityStatus in ['NONE', 'OPEN_TO_COLLAB', 'SEEKING_FUNDING', 'MENTORING', 'HIRING']) &&
+             (!('skills' in data) || isValidStringList(data.skills, 20)) &&
+             (!('interests' in data) || isValidStringList(data.interests, 20)) &&
+             (!('experience' in data) || isValidEntryList(data.experience, 15)) &&
+             (!('education' in data) || isValidEntryList(data.education, 15)) &&
+             (!('externalLinks' in data) || isValidStringMap(data.externalLinks, 8)) &&
              data.verificationStatus in ['UNVERIFIED', 'PENDING', 'VERIFIED', 'REJECTED'] &&
              (!('verificationDocLabel' in data) || (data.verificationDocLabel is string && data.verificationDocLabel.size() <= 160)) &&
              (!('verificationDocUrl' in data) || (data.verificationDocUrl is string && data.verificationDocUrl.size() <= 1000)) &&
@@ -55,9 +125,17 @@ service cloud.firestore {
              (!('privacyAllowMessages' in data) || data.privacyAllowMessages is bool) &&
              (!('privacyAiConsent' in data) || data.privacyAiConsent is bool) &&
              (!('privacyAnalyticsOptIn' in data) || data.privacyAnalyticsOptIn is bool) &&
+             (!('showEmailOnProfile' in data) || data.showEmailOnProfile is bool) &&
+             (!('showPublicVault' in data) || data.showPublicVault is bool) &&
+             (!('showCareerTimeline' in data) || data.showCareerTimeline is bool) &&
+             (!('showOnlineStatus' in data) || data.showOnlineStatus is bool) &&
+             (!('whoCanMessage' in data) || data.whoCanMessage in ['EVERYONE', 'FOLLOWERS', 'NOBODY']) &&
+             (!('whoCanMention' in data) || data.whoCanMention in ['EVERYONE', 'FOLLOWERS', 'NOBODY']) &&
              (!('biometricLockEnabled' in data) || data.biometricLockEnabled is bool) &&
              data.preferredLanguage in ['AR', 'FR', 'EN'] &&
              (!('subscriptionTier' in data) || data.subscriptionTier in ['FREE', 'PRO', 'INSTITUTIONAL']) &&
+             (!('followingCount' in data) || (data.followingCount is int && data.followingCount >= 0 && data.followingCount <= 1000000)) &&
+             (!('lastActiveAt' in data) || data.lastActiveAt == null || (data.lastActiveAt is timestamp && data.lastActiveAt <= request.time)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -86,16 +164,35 @@ service cloud.firestore {
     function isValidPublicProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('username' in data) || (data.username is string && (data.username == '' || isValidUsernameHandle(data.username)))) &&
              (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000)) &&
+             (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 1000)) &&
              data.profileType in ['STUDENT', 'RESEARCHER', 'DEVELOPER', 'ENTREPRENEUR', 'INVESTOR', 'INSTITUTION'] &&
              (!('university' in data) || (data.university is string && data.university.size() <= 160)) &&
              (!('specialization' in data) || (data.specialization is string && data.specialization.size() <= 160)) &&
              (!('bio' in data) || (data.bio is string && data.bio.size() <= 600)) &&
-             (!('skills' in data) || isValidStringList(data.skills, 15)) &&
+             (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+             (!('country' in data) || (data.country is string && data.country.size() <= 80)) &&
+             (!('spokenLanguages' in data) || isValidStringList(data.spokenLanguages, 10)) &&
+             (!('availabilityStatus' in data) || data.availabilityStatus in ['NONE', 'OPEN_TO_COLLAB', 'SEEKING_FUNDING', 'MENTORING', 'HIRING']) &&
+             (!('skills' in data) || isValidStringList(data.skills, 20)) &&
+             (!('interests' in data) || isValidStringList(data.interests, 20)) &&
+             (!('experience' in data) || isValidEntryList(data.experience, 15)) &&
+             (!('education' in data) || isValidEntryList(data.education, 15)) &&
+             (!('externalLinks' in data) || isValidStringMap(data.externalLinks, 8)) &&
              data.verified is bool &&
              data.discoverable is bool &&
+             (!('allowMessages' in data) || data.allowMessages is bool) &&
+             (!('showPublicVault' in data) || data.showPublicVault is bool) &&
+             (!('showCareerTimeline' in data) || data.showCareerTimeline is bool) &&
+             (!('showOnlineStatus' in data) || data.showOnlineStatus is bool) &&
+             (!('whoCanMessage' in data) || data.whoCanMessage in ['EVERYONE', 'FOLLOWERS', 'NOBODY']) &&
+             (!('whoCanMention' in data) || data.whoCanMention in ['EVERYONE', 'FOLLOWERS', 'NOBODY']) &&
              (!('followersCount' in data) || (data.followersCount is int && data.followersCount >= 0 && data.followersCount <= 1000000)) &&
-             (!('followerUids' in data) || isValidStringList(data.followerUids, 100)) &&
+             (!('followingCount' in data) || (data.followingCount is int && data.followingCount >= 0 && data.followingCount <= 1000000)) &&
+             (!('followerUids' in data) || isValidStringList(data.followerUids, 200)) &&
+             (!('searchTokens' in data) || isValidStringList(data.searchTokens, 64)) &&
+             (!('lastActiveAt' in data) || data.lastActiveAt == null || (data.lastActiveAt is timestamp && data.lastActiveAt <= request.time)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -110,6 +207,8 @@ service cloud.firestore {
              data.accessLevel in ['PRIVATE', 'INSTITUTIONAL', 'PUBLIC'] &&
              (!('sharedInstitutionIds' in data) || isValidStringList(data.sharedInstitutionIds, 10)) &&
              (!('sharedInstitutionNames' in data) || isValidStringList(data.sharedInstitutionNames, 10)) &&
+             (!('coInventorUids' in data) || isValidStringList(data.coInventorUids, 10)) &&
+             (!('coInventorNames' in data) || isValidStringList(data.coInventorNames, 10)) &&
              (!('attachmentNames' in data) || isValidStringList(data.attachmentNames, 10)) &&
              (!('attachmentUrls' in data) || isValidStringList(data.attachmentUrls, 10)) &&
              data.sha256Digest is string && data.sha256Digest.size() >= 16 && data.sha256Digest.size() <= 128 &&
@@ -128,9 +227,14 @@ service cloud.firestore {
              data.accessLevel in ['PRIVATE', 'INSTITUTIONAL', 'PUBLIC'] &&
              (!('sharedInstitutionIds' in data) || isValidStringList(data.sharedInstitutionIds, 10)) &&
              (!('sharedInstitutionNames' in data) || isValidStringList(data.sharedInstitutionNames, 10)) &&
+             (!('coInventorUids' in data) || isValidStringList(data.coInventorUids, 10)) &&
+             (!('coInventorNames' in data) || isValidStringList(data.coInventorNames, 10)) &&
              (!('attachmentNames' in data) || isValidStringList(data.attachmentNames, 10)) &&
              (!('attachmentUrls' in data) || isValidStringList(data.attachmentUrls, 10)) &&
              (!('attachmentHashes' in data) || isValidStringList(data.attachmentHashes, 10)) &&
+             (!('currentVersion' in data) || (data.currentVersion is int && data.currentVersion >= 1 && data.currentVersion <= 1000)) &&
+             (!('latestVersionHash' in data) || (data.latestVersionHash is string && data.latestVersionHash.size() == 64 && data.latestVersionHash.matches('^[a-fA-F0-9]{64}$'))) &&
+             (!('ndaRequired' in data) || data.ndaRequired is bool) &&
              data.contentHashSha256 is string &&
              data.contentHashSha256.size() == 64 &&
              data.contentHashSha256.matches('^[a-fA-F0-9]{64}$') &&
@@ -147,7 +251,7 @@ service cloud.firestore {
              data.title is string && data.title.size() >= 2 && data.title.size() <= 180 &&
              data.content is string && data.content.size() >= 2 && data.content.size() <= 3000 &&
              data.category is string && data.category.size() >= 2 && data.category.size() <= 80 &&
-             (!('hashtags' in data) || isValidStringList(data.hashtags, 8)) &&
+             (!('hashtags' in data) || isValidStringList(data.hashtags, 12)) &&
              (!('imageLabel' in data) || (data.imageLabel is string && data.imageLabel.size() <= 200)) &&
              (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 1000)) &&
              data.visibility == 'PUBLIC' &&
@@ -155,6 +259,7 @@ service cloud.firestore {
              (!('likedByUids' in data) || isValidStringList(data.likedByUids, 200)) &&
              data.commentsCount is int && data.commentsCount >= 0 && data.commentsCount <= 1000000 &&
              (!('trendingScore' in data) || (data.trendingScore is int && data.trendingScore >= 0)) &&
+             (!('searchTokens' in data) || isValidStringList(data.searchTokens, 64)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -179,7 +284,8 @@ service cloud.firestore {
              data.targetAudience in ['STUDENTS', 'RESEARCHERS', 'DEVELOPERS', 'ENTREPRENEURS', 'INVESTORS', 'UNIVERSITIES', 'INCUBATORS', 'ALL'] &&
              data.status in ['OPEN', 'IN_PROGRESS', 'CLOSED'] &&
              data.visibility == 'PUBLIC' &&
-             (!('applicantUids' in data) || isValidStringList(data.applicantUids, 50)) &&
+             (!('applicantUids' in data) || isValidStringList(data.applicantUids, 100)) &&
+             (!('searchTokens' in data) || isValidStringList(data.searchTokens, 64)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -261,7 +367,23 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
-    // --- 1. PRIVATE USER ACCOUNTS & FCM TOKENS ---
+    // --- 0B. UNIQUE @USERNAME RESERVATIONS ---
+    match /usernames/{handle} {
+      allow get: if isSignedIn() && isValidUsernameHandle(handle);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       isValidUsernameHandle(handle) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().username == handle &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().keys().hasAll(['userId', 'username', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'username', 'createdAt', 'updatedAt']);
+      allow update: if false;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // --- 1. PRIVATE USER ACCOUNTS, TOKENS, FOLLOWING, BLOCKS, MUTES & NOTIFICATIONS ---
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
       allow list: if isSignedIn() && request.auth.uid == userId;
@@ -272,26 +394,47 @@ service cloud.firestore {
                        incoming().verificationStatus in ['UNVERIFIED', 'PENDING'] &&
                        incoming().subscriptionTier == 'FREE' &&
                        incoming().keys().hasAll(['userId', 'displayName', 'profileType', 'verificationStatus', 'preferredLanguage', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'profileType', 'university', 'institutionId', 'specialization', 'bio', 'skills', 'interests', 'verificationStatus', 'verificationDocLabel', 'verificationDocUrl', 'privacyPublicProfile', 'privacyAllowMessages', 'privacyAiConsent', 'privacyAnalyticsOptIn', 'biometricLockEnabled', 'preferredLanguage', 'subscriptionTier', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'username', 'email', 'photoUrl', 'coverUrl',
+                         'profileType', 'university', 'institutionId', 'specialization', 'bio',
+                         'city', 'country', 'spokenLanguages', 'availabilityStatus',
+                         'skills', 'interests', 'experience', 'education', 'externalLinks',
+                         'verificationStatus', 'verificationDocLabel', 'verificationDocUrl',
+                         'privacyPublicProfile', 'privacyAllowMessages', 'privacyAiConsent', 'privacyAnalyticsOptIn',
+                         'showEmailOnProfile', 'showPublicVault', 'showCareerTimeline', 'showOnlineStatus',
+                         'whoCanMessage', 'whoCanMention', 'biometricLockEnabled',
+                         'preferredLanguage', 'subscriptionTier', 'followingCount', 'lastActiveAt',
+                         'createdAt', 'updatedAt'
+                       ]) &&
                        isValidUserAccount(incoming());
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
-                       isValidUserAccount(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
                        (
                          (
                            request.auth.uid == userId &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'displayName', 'username', 'email', 'photoUrl', 'coverUrl',
+                             'profileType', 'university', 'institutionId', 'specialization', 'bio',
+                             'city', 'country', 'spokenLanguages', 'availabilityStatus',
+                             'skills', 'interests', 'experience', 'education', 'externalLinks',
+                             'verificationStatus', 'verificationDocLabel', 'verificationDocUrl',
+                             'privacyPublicProfile', 'privacyAllowMessages', 'privacyAiConsent', 'privacyAnalyticsOptIn',
+                             'showEmailOnProfile', 'showPublicVault', 'showCareerTimeline', 'showOnlineStatus',
+                             'whoCanMessage', 'whoCanMention', 'biometricLockEnabled',
+                             'preferredLanguage', 'followingCount', 'lastActiveAt', 'updatedAt'
+                           ]) &&
                            incoming().subscriptionTier == existing().subscriptionTier &&
-                           (incoming().verificationStatus == existing().verificationStatus || incoming().verificationStatus == 'PENDING') &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'profileType', 'university', 'institutionId', 'specialization', 'bio', 'skills', 'interests', 'verificationStatus', 'verificationDocLabel', 'verificationDocUrl', 'privacyPublicProfile', 'privacyAllowMessages', 'privacyAiConsent', 'privacyAnalyticsOptIn', 'biometricLockEnabled', 'preferredLanguage', 'updatedAt'])
+                           (incoming().verificationStatus == existing().verificationStatus || incoming().verificationStatus == 'PENDING')
                          ) ||
                          (
                            isAdmin() &&
-                           incoming().verificationStatus in ['VERIFIED', 'REJECTED', 'PENDING', 'UNVERIFIED'] &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'subscriptionTier', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'subscriptionTier', 'updatedAt']) &&
+                           incoming().verificationStatus in ['VERIFIED', 'REJECTED', 'PENDING', 'UNVERIFIED']
                          )
-                       );
+                       ) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidUserAccount(incoming());
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
 
       match /fcm_tokens/{tokenId} {
@@ -304,6 +447,66 @@ service cloud.firestore {
                                  incoming().keys().hasAll(['token', 'userId', 'platform', 'updatedAt']) &&
                                  incoming().keys().hasOnly(['token', 'userId', 'platform', 'updatedAt']) &&
                                  isValidFcmToken(incoming());
+        allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      }
+
+      match /following/{targetUid} {
+        allow get, list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+        allow create, update: if isSignedIn() &&
+                                 isValidId(userId) &&
+                                 isValidId(targetUid) &&
+                                 request.auth.uid == userId &&
+                                 incoming().uid == targetUid &&
+                                 incoming().keys().hasAll(['uid', 'displayName', 'createdAt']) &&
+                                 incoming().keys().hasOnly(['uid', 'displayName', 'username', 'photoUrl', 'profileType', 'verified', 'createdAt']);
+        allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      }
+
+      match /blocked_users/{targetUid} {
+        allow get, list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+        allow create, update: if isSignedIn() &&
+                                 isValidId(userId) &&
+                                 isValidId(targetUid) &&
+                                 request.auth.uid == userId &&
+                                 targetUid != request.auth.uid &&
+                                 incoming().blockedUid == targetUid &&
+                                 incoming().keys().hasAll(['blockedUid', 'createdAt']) &&
+                                 incoming().keys().hasOnly(['blockedUid', 'displayName', 'photoUrl', 'createdAt']);
+        allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      }
+
+      match /muted_users/{targetUid} {
+        allow get, list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+        allow create, update: if isSignedIn() &&
+                                 isValidId(userId) &&
+                                 isValidId(targetUid) &&
+                                 request.auth.uid == userId &&
+                                 targetUid != request.auth.uid &&
+                                 incoming().blockedUid == targetUid &&
+                                 incoming().keys().hasAll(['blockedUid', 'createdAt']) &&
+                                 incoming().keys().hasOnly(['blockedUid', 'displayName', 'photoUrl', 'createdAt']);
+        allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      }
+
+      match /notifications/{notifId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(notifId) &&
+                         incoming().userId == userId &&
+                         incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 140 &&
+                         incoming().body is string && incoming().body.size() >= 1 && incoming().body.size() <= 500 &&
+                         incoming().type in ['LIKE', 'COMMENT', 'MESSAGE', 'COLLABORATION', 'FOLLOW', 'VAULT'] &&
+                         incoming().read == false &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().keys().hasAll(['userId', 'title', 'body', 'type', 'read', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'body', 'type', 'targetRoute', 'targetId', 'read', 'createdAt']);
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(notifId) &&
+                         request.auth.uid == userId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['read']) &&
+                         incoming().read is bool;
         allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
       }
     }
@@ -378,7 +581,7 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(requestId) && (request.auth.uid == requestId || isAdmin());
     }
 
-    // --- 2. PUBLIC DISCOVERABLE PROFILES (NO PII) ---
+    // --- 2. PUBLIC DISCOVERABLE PROFILES (NO PII) + FOLLOWERS SUBCOLLECTION ---
     match /public_profiles/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || existing().discoverable == true || isAdmin());
       allow list: if isSignedIn() && resource.data.discoverable == true;
@@ -387,59 +590,124 @@ service cloud.firestore {
                        request.auth.uid == userId &&
                        incoming().userId == request.auth.uid &&
                        incoming().verified == false &&
+                       (!('followersCount' in incoming()) || incoming().followersCount == 0) &&
+                       (!('followerUids' in incoming()) || incoming().followerUids.size() == 0) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'profileType', 'verified', 'discoverable', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'photoUrl', 'profileType', 'university', 'specialization', 'bio', 'skills', 'verified', 'discoverable', 'followersCount', 'followerUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'username', 'photoUrl', 'coverUrl', 'profileType',
+                         'university', 'specialization', 'bio', 'city', 'country',
+                         'spokenLanguages', 'availabilityStatus', 'skills', 'interests',
+                         'experience', 'education', 'externalLinks',
+                         'verified', 'discoverable', 'allowMessages',
+                         'showPublicVault', 'showCareerTimeline', 'showOnlineStatus',
+                         'whoCanMessage', 'whoCanMention',
+                         'followersCount', 'followingCount', 'followerUids', 'searchTokens', 'lastActiveAt',
+                         'createdAt', 'updatedAt'
+                       ]) &&
                        isValidPublicProfile(incoming());
+      function isValidPublicProfileOwnerUpdate(newData, oldData, affected) {
+        return newData.verified == oldData.verified &&
+               affected.hasOnly([
+                 'displayName', 'username', 'photoUrl', 'coverUrl', 'profileType',
+                 'university', 'specialization', 'bio', 'city', 'country',
+                 'spokenLanguages', 'availabilityStatus', 'skills', 'interests',
+                 'experience', 'education', 'externalLinks',
+                 'discoverable', 'allowMessages',
+                 'showPublicVault', 'showCareerTimeline', 'showOnlineStatus',
+                 'whoCanMessage', 'whoCanMention', 'followingCount',
+                 'searchTokens', 'lastActiveAt', 'updatedAt'
+               ]) &&
+               (!('followersCount' in newData) || newData.followersCount == ('followersCount' in oldData ? oldData.followersCount : 0)) &&
+               (!('followerUids' in newData) || newData.followerUids == ('followerUids' in oldData ? oldData.followerUids : [])) &&
+               isValidPublicProfile(newData);
+      }
+
+      function isValidPublicProfileFollowToggle(userId, newData, oldData, affected) {
+        return request.auth.uid != userId &&
+               oldData.discoverable == true &&
+               affected.hasOnly(['followersCount', 'followerUids', 'updatedAt']) &&
+               newData.followersCount is int && newData.followersCount >= 0 && newData.followersCount <= 1000000 &&
+               !isBlockedEitherWay(request.auth.uid, userId) &&
+               isAtomicUidListToggle(
+                 'followerUids' in oldData ? oldData.followerUids : [],
+                 newData.followerUids,
+                 200,
+                 request.auth.uid
+               ) &&
+               isAtomicCounterMatch(
+                 'followersCount' in oldData ? oldData.followersCount : 0,
+                 newData.followersCount,
+                 'followerUids' in oldData ? oldData.followerUids : [],
+                 newData.followerUids
+               );
+      }
+
+      function canUpdatePublicProfile(userId, newData, oldData, affected) {
+        return (
+                 request.auth.uid == userId &&
+                 isValidPublicProfileOwnerUpdate(newData, oldData, affected)
+               ) ||
+               isValidPublicProfileFollowToggle(userId, newData, oldData, affected) ||
+               (
+                 affected.hasOnly(['verified', 'updatedAt']) &&
+                 newData.verified is bool &&
+                 isAdmin()
+               );
+      }
+
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
-                       isValidPublicProfile(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       (
-                         (request.auth.uid == userId && incoming().verified == existing().verified && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'profileType', 'university', 'specialization', 'bio', 'skills', 'discoverable', 'updatedAt'])) ||
-                         (existing().discoverable == true && incoming().verified == existing().verified && incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'followerUids', 'updatedAt'])) ||
-                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['verified', 'updatedAt']))
-                       );
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       canUpdatePublicProfile(userId, incoming(), existing(), incoming().diff(existing()).affectedKeys());
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      match /followers/{followerUid} {
+        allow get, list: if isSignedIn() && isValidId(userId) &&
+          (request.auth.uid == userId || (exists(/databases/$(database)/documents/public_profiles/$(userId)) && get(/databases/$(database)/documents/public_profiles/$(userId)).data.discoverable == true));
+        allow create, update: if isSignedIn() &&
+                                 isValidId(userId) &&
+                                 isValidId(followerUid) &&
+                                 request.auth.uid == followerUid &&
+                                 followerUid != userId &&
+                                 exists(/databases/$(database)/documents/public_profiles/$(userId)) &&
+                                 get(/databases/$(database)/documents/public_profiles/$(userId)).data.discoverable == true &&
+                                 !isBlockedEitherWay(followerUid, userId) &&
+                                 incoming().uid == followerUid &&
+                                 incoming().keys().hasAll(['uid', 'displayName', 'createdAt']) &&
+                                 incoming().keys().hasOnly(['uid', 'displayName', 'username', 'photoUrl', 'profileType', 'verified', 'createdAt']);
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(followerUid) &&
+                         (request.auth.uid == followerUid || request.auth.uid == userId);
+      }
     }
 
-    // --- 3. INNOVATION PROTECTION VAULT ---
+    // --- 3. LEGACY INNOVATION VAULT (DEPRECATED & LOCKED; USE innovation_vault) ---
     match /vault_projects/{projectId} {
-      allow get: if isSignedIn() && isValidId(projectId) && (existing().ownerId == request.auth.uid || existing().accessLevel == 'PUBLIC');
-      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
-      allow create: if isSignedIn() &&
-                       isValidId(projectId) &&
-                       incoming().ownerId == request.auth.uid &&
-                       incoming().keys().hasAll(['ownerId', 'ownerName', 'referenceCode', 'title', 'description', 'category', 'accessLevel', 'sha256Digest', 'disclaimerAccepted', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['ownerId', 'ownerName', 'referenceCode', 'title', 'description', 'category', 'accessLevel', 'sharedInstitutionIds', 'sharedInstitutionNames', 'attachmentNames', 'attachmentUrls', 'sha256Digest', 'disclaimerAccepted', 'createdAt', 'updatedAt']) &&
-                       isValidVaultProject(incoming());
-      allow update: if isSignedIn() &&
-                       isValidId(projectId) &&
-                       isValidVaultProject(incoming()) &&
-                       existing().ownerId == request.auth.uid &&
-                       incoming().ownerId == existing().ownerId &&
-                       incoming().referenceCode == existing().referenceCode &&
-                       incoming().sha256Digest == existing().sha256Digest &&
-                       incoming().disclaimerAccepted == existing().disclaimerAccepted &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'accessLevel', 'sharedInstitutionIds', 'sharedInstitutionNames', 'attachmentNames', 'attachmentUrls', 'updatedAt']);
-      allow delete: if isSignedIn() && isValidId(projectId) && existing().ownerId == request.auth.uid;
+      allow read, write: if false;
     }
 
-    // --- 3B. PROOF-OF-PRIOR-ART INNOVATION VAULT ---
+    // --- 3B. PROOF-OF-PRIOR-ART INNOVATION VAULT + IMMUTABLE VERSIONS + NDA AUDIT LOGS ---
     match /innovation_vault/{vaultId} {
       allow get: if isSignedIn() &&
                     isValidId(vaultId) &&
                     (
                       existing().ownerUid == request.auth.uid ||
+                      ('coInventorUids' in existing() && request.auth.uid in existing().coInventorUids) ||
                       exists(/databases/$(database)/documents/innovation_vault/$(vaultId)/approved_viewers/$(request.auth.uid)) ||
-                      exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+                      (
+                        existing().accessLevel == 'PUBLIC' &&
+                        exists(/databases/$(database)/documents/public_profiles/$(existing().ownerUid)) &&
+                        'showPublicVault' in get(/databases/$(database)/documents/public_profiles/$(existing().ownerUid)).data &&
+                        get(/databases/$(database)/documents/public_profiles/$(existing().ownerUid)).data.showPublicVault == true
+                      ) ||
                       isAdmin()
                     );
       allow list: if isSignedIn() &&
                      (
                        resource.data.ownerUid == request.auth.uid ||
-                       exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+                       ('coInventorUids' in resource.data && request.auth.uid in resource.data.coInventorUids) ||
+                       resource.data.accessLevel == 'PUBLIC' ||
                        isAdmin()
                      );
       allow create: if isSignedIn() &&
@@ -451,7 +719,14 @@ service cloud.firestore {
                        incoming().contentHashSha256.size() == 64 &&
                        incoming().contentHashSha256.matches('^[a-fA-F0-9]{64}$') &&
                        incoming().keys().hasAll(['ownerUid', 'ownerName', 'referenceCode', 'title', 'description', 'category', 'accessLevel', 'contentHashSha256', 'disclaimerAccepted', 'createdAtServer', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['ownerUid', 'ownerName', 'referenceCode', 'title', 'description', 'category', 'accessLevel', 'sharedInstitutionIds', 'sharedInstitutionNames', 'attachmentNames', 'attachmentUrls', 'attachmentHashes', 'contentHashSha256', 'disclaimerAccepted', 'createdAtServer', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'ownerName', 'referenceCode', 'title', 'description', 'category',
+                         'accessLevel', 'sharedInstitutionIds', 'sharedInstitutionNames',
+                         'coInventorUids', 'coInventorNames',
+                         'attachmentNames', 'attachmentUrls', 'attachmentHashes',
+                         'contentHashSha256', 'currentVersion', 'latestVersionHash', 'ndaRequired',
+                         'disclaimerAccepted', 'createdAtServer', 'updatedAt'
+                       ]) &&
                        isValidInnovationVault(incoming());
       allow update: if isSignedIn() &&
                        isValidId(vaultId) &&
@@ -463,7 +738,14 @@ service cloud.firestore {
                        incoming().createdAtServer == existing().createdAtServer &&
                        incoming().referenceCode == existing().referenceCode &&
                        incoming().disclaimerAccepted == existing().disclaimerAccepted &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'accessLevel', 'sharedInstitutionIds', 'sharedInstitutionNames', 'attachmentNames', 'attachmentUrls', 'attachmentHashes', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'description', 'category', 'accessLevel',
+                         'sharedInstitutionIds', 'sharedInstitutionNames',
+                         'coInventorUids', 'coInventorNames',
+                         'attachmentNames', 'attachmentUrls', 'attachmentHashes',
+                         'currentVersion', 'latestVersionHash', 'ndaRequired',
+                         'updatedAt'
+                       ]);
       allow delete: if false;
 
       match /approved_viewers/{viewerUid} {
@@ -473,14 +755,12 @@ service cloud.firestore {
                       (
                         request.auth.uid == viewerUid ||
                         get(/databases/$(database)/documents/innovation_vault/$(vaultId)).data.ownerUid == request.auth.uid ||
-                        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
                         isAdmin()
                       );
         allow list: if isSignedIn() &&
                        isValidId(vaultId) &&
                        (
                          get(/databases/$(database)/documents/innovation_vault/$(vaultId)).data.ownerUid == request.auth.uid ||
-                         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
                          isAdmin()
                        );
         allow create, update, delete: if isSignedIn() &&
@@ -488,21 +768,91 @@ service cloud.firestore {
                                          isValidId(viewerUid) &&
                                          (
                                            get(/databases/$(database)/documents/innovation_vault/$(vaultId)).data.ownerUid == request.auth.uid ||
-                                           exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
                                            isAdmin()
                                          );
       }
+
+      match /versions/{versionId} {
+        allow get, list: if isSignedIn() &&
+                            isValidId(vaultId) &&
+                            (
+                              get(/databases/$(database)/documents/innovation_vault/$(vaultId)).data.ownerUid == request.auth.uid ||
+                              ('coInventorUids' in get(/databases/$(database)/documents/innovation_vault/$(vaultId)).data && request.auth.uid in get(/databases/$(database)/documents/innovation_vault/$(vaultId)).data.coInventorUids) ||
+                              exists(/databases/$(database)/documents/innovation_vault/$(vaultId)/approved_viewers/$(request.auth.uid)) ||
+                              (
+                                get(/databases/$(database)/documents/innovation_vault/$(vaultId)).data.accessLevel == 'PUBLIC' &&
+                                exists(/databases/$(database)/documents/public_profiles/$(get(/databases/$(database)/documents/innovation_vault/$(vaultId)).data.ownerUid)) &&
+                                'showPublicVault' in get(/databases/$(database)/documents/public_profiles/$(get(/databases/$(database)/documents/innovation_vault/$(vaultId)).data.ownerUid)).data &&
+                                get(/databases/$(database)/documents/public_profiles/$(get(/databases/$(database)/documents/innovation_vault/$(vaultId)).data.ownerUid)).data.showPublicVault == true
+                              ) ||
+                              isAdmin()
+                            );
+        allow create: if isSignedIn() &&
+                         isValidId(vaultId) &&
+                         isValidId(versionId) &&
+                         existsAfter(/databases/$(database)/documents/innovation_vault/$(vaultId)) &&
+                         getAfter(/databases/$(database)/documents/innovation_vault/$(vaultId)).data.ownerUid == request.auth.uid &&
+                         incoming().vaultId == vaultId &&
+                         incoming().versionNumber is int && incoming().versionNumber >= 1 &&
+                         incoming().title is string && incoming().title.size() >= 3 && incoming().title.size() <= 160 &&
+                         incoming().description is string && incoming().description.size() >= 10 && incoming().description.size() <= 4000 &&
+                         incoming().prevHashSha256 is string && incoming().prevHashSha256.size() == 64 &&
+                         incoming().contentHashSha256 is string && incoming().contentHashSha256.size() == 64 &&
+                         incoming().contentHashSha256.matches('^[a-fA-F0-9]{64}$') &&
+                         incoming().createdAtServer is timestamp && incoming().createdAtServer == request.time &&
+                         incoming().keys().hasAll(['vaultId', 'versionNumber', 'title', 'description', 'prevHashSha256', 'contentHashSha256', 'createdAtServer']) &&
+                         incoming().keys().hasOnly(['vaultId', 'versionNumber', 'title', 'description', 'notes', 'attachmentNames', 'attachmentUrls', 'attachmentHashes', 'prevHashSha256', 'contentHashSha256', 'createdAtServer']);
+        allow update, delete: if false;
+      }
+
+      match /audit_logs/{logId} {
+        allow get, list: if isSignedIn() &&
+                            isValidId(vaultId) &&
+                            (
+                              get(/databases/$(database)/documents/innovation_vault/$(vaultId)).data.ownerUid == request.auth.uid ||
+                              isAdmin()
+                            );
+        allow create: if isSignedIn() &&
+                         isValidId(vaultId) &&
+                         isValidId(logId) &&
+                         incoming().vaultId == vaultId &&
+                         incoming().actorUid == request.auth.uid &&
+                         incoming().createdAtServer is timestamp && incoming().createdAtServer == request.time &&
+                         incoming().keys().hasAll(['vaultId', 'actorUid', 'actorName', 'action', 'createdAtServer']) &&
+                         incoming().keys().hasOnly(['vaultId', 'actorUid', 'actorName', 'action', 'details', 'ndaAccepted', 'createdAtServer']) &&
+                         (
+                           (
+                             (
+                               get(/databases/$(database)/documents/innovation_vault/$(vaultId)).data.ownerUid == request.auth.uid ||
+                               exists(/databases/$(database)/documents/innovation_vault/$(vaultId)/approved_viewers/$(request.auth.uid)) ||
+                               isAdmin()
+                             ) &&
+                             incoming().action in ['VIEWED', 'NDA_ACCEPTED', 'EXPORTED_PDF', 'VERIFIED_HASH', 'VIEWER_ADDED']
+                           ) ||
+                           (
+                             get(/databases/$(database)/documents/innovation_vault/$(vaultId)).data.accessLevel == 'PUBLIC' &&
+                             exists(/databases/$(database)/documents/public_profiles/$(get(/databases/$(database)/documents/innovation_vault/$(vaultId)).data.ownerUid)) &&
+                             'showPublicVault' in get(/databases/$(database)/documents/public_profiles/$(get(/databases/$(database)/documents/innovation_vault/$(vaultId)).data.ownerUid)).data &&
+                             get(/databases/$(database)/documents/public_profiles/$(get(/databases/$(database)/documents/innovation_vault/$(vaultId)).data.ownerUid)).data.showPublicVault == true &&
+                             incoming().action in ['VIEWED', 'NDA_ACCEPTED', 'VERIFIED_HASH']
+                           )
+                         );
+        allow update, delete: if false;
+      }
     }
 
-    // --- 4. INNOVATION COMMUNITY FEED ---
+    // --- 4. INNOVATION COMMUNITY FEED + SUBCOLLECTION LIKES ---
     match /posts/{postId} {
       allow get: if isSignedIn() && isValidId(postId) && (existing().visibility == 'PUBLIC' || existing().authorId == request.auth.uid);
       allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
       allow create: if isSignedIn() &&
                        isValidId(postId) &&
                        incoming().authorId == request.auth.uid &&
+                       incoming().likesCount == 0 &&
+                       incoming().commentsCount == 0 &&
+                       (!('likedByUids' in incoming()) || incoming().likedByUids.size() == 0) &&
                        incoming().keys().hasAll(['authorId', 'authorName', 'authorRole', 'title', 'content', 'category', 'visibility', 'likesCount', 'commentsCount', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['authorId', 'authorName', 'authorRole', 'authorInstitution', 'title', 'content', 'category', 'hashtags', 'imageLabel', 'imageUrl', 'visibility', 'likesCount', 'likedByUids', 'commentsCount', 'trendingScore', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['authorId', 'authorName', 'authorRole', 'authorInstitution', 'title', 'content', 'category', 'hashtags', 'imageLabel', 'imageUrl', 'visibility', 'likesCount', 'likedByUids', 'commentsCount', 'trendingScore', 'searchTokens', 'createdAt', 'updatedAt']) &&
                        isValidPost(incoming());
       allow update: if isSignedIn() &&
                        isValidId(postId) &&
@@ -510,10 +860,39 @@ service cloud.firestore {
                        incoming().authorId == existing().authorId &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         (existing().authorId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'hashtags', 'imageLabel', 'imageUrl', 'updatedAt'])) ||
-                         (incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'likedByUids', 'commentsCount', 'trendingScore', 'updatedAt']))
+                         (
+                           existing().authorId == request.auth.uid &&
+                           incoming().likesCount == existing().likesCount &&
+                           incoming().commentsCount == existing().commentsCount &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'hashtags', 'imageLabel', 'imageUrl', 'searchTokens', 'updatedAt'])
+                         ) ||
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'likedByUids', 'trendingScore', 'updatedAt']) &&
+                           isAtomicUidListToggle(
+                             'likedByUids' in existing() ? existing().likedByUids : [],
+                             incoming().likedByUids,
+                             200,
+                             request.auth.uid
+                           ) &&
+                           isAtomicCounterMatch(
+                             existing().likesCount,
+                             incoming().likesCount,
+                             'likedByUids' in existing() ? existing().likedByUids : [],
+                             incoming().likedByUids
+                           )
+                         ) ||
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'trendingScore', 'updatedAt']) &&
+                           incoming().commentsCount == existing().commentsCount + 1
+                         )
                        );
       allow delete: if isSignedIn() && isValidId(postId) && existing().authorId == request.auth.uid;
+
+      match /likes/{likerUid} {
+        allow get, list: if isSignedIn() && isValidId(postId);
+        allow create: if isSignedIn() && isValidId(postId) && isValidId(likerUid) && request.auth.uid == likerUid;
+        allow delete: if isSignedIn() && isValidId(postId) && isValidId(likerUid) && request.auth.uid == likerUid;
+      }
 
       match /comments/{commentId} {
         allow get: if isSignedIn() && isValidId(postId) && isValidId(commentId) && existing().visibility == 'PUBLIC';
@@ -531,7 +910,7 @@ service cloud.firestore {
       }
     }
 
-    // --- 5. COLLABORATION NETWORK ---
+    // --- 5. COLLABORATION NETWORK + APPLICANTS MANAGEMENT ---
     match /collaborations/{collabId} {
       allow get: if isSignedIn() && isValidId(collabId) && (existing().visibility == 'PUBLIC' || existing().ownerId == request.auth.uid);
       allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
@@ -539,7 +918,7 @@ service cloud.firestore {
                        isValidId(collabId) &&
                        incoming().ownerId == request.auth.uid &&
                        incoming().keys().hasAll(['ownerId', 'ownerName', 'projectTitle', 'summary', 'targetAudience', 'status', 'visibility', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['ownerId', 'ownerName', 'ownerInstitution', 'projectTitle', 'summary', 'neededRoles', 'neededSkills', 'targetAudience', 'status', 'visibility', 'applicantUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'ownerName', 'ownerInstitution', 'projectTitle', 'summary', 'neededRoles', 'neededSkills', 'targetAudience', 'status', 'visibility', 'applicantUids', 'searchTokens', 'createdAt', 'updatedAt']) &&
                        isValidCollaboration(incoming());
       allow update: if isSignedIn() &&
                        isValidId(collabId) &&
@@ -548,13 +927,55 @@ service cloud.firestore {
                        incoming().ownerId == existing().ownerId &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['projectTitle', 'summary', 'neededRoles', 'neededSkills', 'targetAudience', 'status', 'updatedAt'])) ||
-                         (incoming().diff(existing()).affectedKeys().hasOnly(['applicantUids', 'updatedAt']))
+                         (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['projectTitle', 'summary', 'neededRoles', 'neededSkills', 'targetAudience', 'status', 'searchTokens', 'updatedAt'])) ||
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['applicantUids', 'updatedAt']) &&
+                           isAtomicUidListToggle(
+                             'applicantUids' in existing() ? existing().applicantUids : [],
+                             incoming().applicantUids,
+                             100,
+                             request.auth.uid
+                           )
+                         )
                        );
       allow delete: if isSignedIn() && isValidId(collabId) && existing().ownerId == request.auth.uid;
+
+      match /applicants/{applicantUid} {
+        allow get: if isSignedIn() &&
+                      isValidId(collabId) &&
+                      isValidId(applicantUid) &&
+                      (
+                        request.auth.uid == applicantUid ||
+                        get(/databases/$(database)/documents/collaborations/$(collabId)).data.ownerId == request.auth.uid
+                      );
+        allow list: if isSignedIn() &&
+                       isValidId(collabId) &&
+                       get(/databases/$(database)/documents/collaborations/$(collabId)).data.ownerId == request.auth.uid;
+        allow create: if isSignedIn() &&
+                         isValidId(collabId) &&
+                         isValidId(applicantUid) &&
+                         request.auth.uid == applicantUid &&
+                         exists(/databases/$(database)/documents/collaborations/$(collabId)) &&
+                         get(/databases/$(database)/documents/collaborations/$(collabId)).data.ownerId != request.auth.uid &&
+                         get(/databases/$(database)/documents/collaborations/$(collabId)).data.status != 'CLOSED' &&
+                         incoming().collabId == collabId &&
+                         incoming().applicantUid == applicantUid &&
+                         incoming().status == 'PENDING' &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().keys().hasAll(['collabId', 'applicantUid', 'applicantName', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['collabId', 'applicantUid', 'applicantName', 'applicantPhotoUrl', 'applicantRole', 'applicantUniversity', 'message', 'status', 'createdAt', 'updatedAt']);
+        allow update: if isSignedIn() &&
+                         isValidId(collabId) &&
+                         isValidId(applicantUid) &&
+                         get(/databases/$(database)/documents/collaborations/$(collabId)).data.ownerId == request.auth.uid &&
+                         incoming().status in ['PENDING', 'ACCEPTED', 'REJECTED'] &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(collabId) && isValidId(applicantUid) && request.auth.uid == applicantUid;
+      }
     }
 
-    // --- 6. INSTITUTIONS AND UNIVERSITY SPACE ---
+    // --- 6. INSTITUTIONS, UNIVERSITY SPACE, FOLLOWERS & COMMUNITY DISCUSSIONS ---
     match /institutions/{institutionId} {
       allow get: if isSignedIn() && isValidId(institutionId) && (existing().publicListing == true || existing().ownerId == request.auth.uid);
       allow list: if isSignedIn() && resource.data.publicListing == true;
@@ -573,12 +994,94 @@ service cloud.firestore {
                        incoming().verified == existing().verified &&
                        (
                          (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameAr', 'nameFr', 'description', 'announcement', 'opportunities', 'publicListing', 'updatedAt'])) ||
-                         (existing().publicListing == true && incoming().diff(existing()).affectedKeys().hasOnly(['followerUids', 'updatedAt']))
+                         (
+                           existing().publicListing == true &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['followerUids', 'updatedAt']) &&
+                           isAtomicUidListToggle(
+                             'followerUids' in existing() ? existing().followerUids : [],
+                             incoming().followerUids,
+                             100,
+                             request.auth.uid
+                           )
+                         )
                        );
       allow delete: if isSignedIn() && isValidId(institutionId) && existing().ownerId == request.auth.uid;
+
+      match /followers/{followerUid} {
+        allow get, list: if isSignedIn() && isValidId(institutionId) &&
+          exists(/databases/$(database)/documents/institutions/$(institutionId)) &&
+          (
+            get(/databases/$(database)/documents/institutions/$(institutionId)).data.publicListing == true ||
+            get(/databases/$(database)/documents/institutions/$(institutionId)).data.ownerId == request.auth.uid
+          );
+        allow create: if isSignedIn() && isValidId(institutionId) && isValidId(followerUid) && request.auth.uid == followerUid &&
+          exists(/databases/$(database)/documents/institutions/$(institutionId)) &&
+          (
+            get(/databases/$(database)/documents/institutions/$(institutionId)).data.publicListing == true ||
+            get(/databases/$(database)/documents/institutions/$(institutionId)).data.ownerId == request.auth.uid
+          );
+        allow delete: if isSignedIn() && isValidId(institutionId) && isValidId(followerUid) && request.auth.uid == followerUid;
+      }
+
+      match /discussions/{msgId} {
+        allow get, list: if isSignedIn() && isValidId(institutionId) &&
+          exists(/databases/$(database)/documents/institutions/$(institutionId)) &&
+          (
+            get(/databases/$(database)/documents/institutions/$(institutionId)).data.publicListing == true ||
+            get(/databases/$(database)/documents/institutions/$(institutionId)).data.ownerId == request.auth.uid
+          );
+        allow create: if isSignedIn() &&
+                         isValidId(institutionId) &&
+                         isValidId(msgId) &&
+                         exists(/databases/$(database)/documents/institutions/$(institutionId)) &&
+                         (
+                           get(/databases/$(database)/documents/institutions/$(institutionId)).data.publicListing == true ||
+                           get(/databases/$(database)/documents/institutions/$(institutionId)).data.ownerId == request.auth.uid
+                         ) &&
+                         incoming().institutionId == institutionId &&
+                         incoming().authorId == request.auth.uid &&
+                         incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 800 &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().keys().hasAll(['institutionId', 'authorId', 'authorName', 'text', 'createdAt']) &&
+                         incoming().keys().hasOnly(['institutionId', 'authorId', 'authorName', 'authorRole', 'text', 'createdAt']);
+        allow delete: if isSignedIn() &&
+                         isValidId(institutionId) &&
+                         isValidId(msgId) &&
+                         (
+                           existing().authorId == request.auth.uid ||
+                           get(/databases/$(database)/documents/institutions/$(institutionId)).data.ownerId == request.auth.uid
+                         );
+      }
     }
 
-    // --- 7. MESSAGING & COMMUNICATION ---
+    // --- 7. MESSAGING & COMMUNICATION (PRIVACY & BLOCKING ENFORCED) ---
+    function profileAllowsMessagesFrom(senderUid, targetUid) {
+      return !exists(/databases/$(database)/documents/public_profiles/$(targetUid)) ||
+             (
+               (
+                 !('allowMessages' in get(/databases/$(database)/documents/public_profiles/$(targetUid)).data) ||
+                 get(/databases/$(database)/documents/public_profiles/$(targetUid)).data.allowMessages == true
+               ) &&
+               (
+                 !('whoCanMessage' in get(/databases/$(database)/documents/public_profiles/$(targetUid)).data) ||
+                 get(/databases/$(database)/documents/public_profiles/$(targetUid)).data.whoCanMessage == 'EVERYONE' ||
+                 (
+                   get(/databases/$(database)/documents/public_profiles/$(targetUid)).data.whoCanMessage == 'FOLLOWERS' &&
+                   isFollowingUser(senderUid, targetUid)
+                 )
+               )
+             );
+    }
+
+    function allowsPrivateChatCreate(data) {
+      return data.memberUids.size() != 2 ||
+             (
+               !isBlockedEitherWay(data.memberUids[0], data.memberUids[1]) &&
+               (data.memberUids[0] == request.auth.uid || profileAllowsMessagesFrom(request.auth.uid, data.memberUids[0])) &&
+               (data.memberUids[1] == request.auth.uid || profileAllowsMessagesFrom(request.auth.uid, data.memberUids[1]))
+             );
+    }
+
     match /conversations/{conversationId} {
       allow get: if isSignedIn() && isValidId(conversationId) && request.auth.uid in existing().memberUids;
       allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
@@ -588,7 +1091,8 @@ service cloud.firestore {
                        incoming().lastSenderId == request.auth.uid &&
                        incoming().keys().hasAll(['title', 'type', 'memberUids', 'lastSenderId', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['title', 'type', 'memberUids', 'memberNames', 'lastMessage', 'lastSenderId', 'createdAt', 'updatedAt']) &&
-                       isValidConversation(incoming());
+                       isValidConversation(incoming()) &&
+                       allowsPrivateChatCreate(incoming());
       allow update: if isSignedIn() &&
                        isValidId(conversationId) &&
                        request.auth.uid in existing().memberUids &&
@@ -596,7 +1100,10 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().type == existing().type &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderId', 'updatedAt', 'title']);
-      allow delete: if isSignedIn() && isValidId(conversationId) && request.auth.uid in existing().memberUids;
+      allow delete: if isSignedIn() &&
+                       isValidId(conversationId) &&
+                       request.auth.uid in existing().memberUids &&
+                       (existing().type == 'PRIVATE' || existing().lastSenderId == request.auth.uid || isAdmin());
 
       match /messages/{messageId} {
         allow get: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) && request.auth.uid in existing().memberUids;
@@ -604,9 +1111,11 @@ service cloud.firestore {
         allow create: if isSignedIn() &&
                          isValidId(conversationId) &&
                          isValidId(messageId) &&
+                         exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+                         request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.memberUids &&
                          incoming().conversationId == conversationId &&
                          incoming().senderId == request.auth.uid &&
-                         request.auth.uid in incoming().memberUids &&
+                         incoming().memberUids == get(/databases/$(database)/documents/conversations/$(conversationId)).data.memberUids &&
                          incoming().keys().hasAll(['conversationId', 'memberUids', 'senderId', 'senderName', 'text', 'attachmentType', 'createdAt']) &&
                          incoming().keys().hasOnly(['conversationId', 'memberUids', 'senderId', 'senderName', 'text', 'attachmentType', 'attachmentLabel', 'attachmentUrl', 'readByUids', 'createdAt']) &&
                          isValidMessage(incoming());
@@ -614,10 +1123,16 @@ service cloud.firestore {
                          isValidId(conversationId) &&
                          isValidId(messageId) &&
                          request.auth.uid in existing().memberUids &&
-                         isValidMessage(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['readByUids']) &&
+                         isAtomicUidListToggle(
+                           'readByUids' in existing() ? existing().readByUids : [],
+                           incoming().readByUids,
+                           20,
+                           request.auth.uid
+                         ) &&
                          incoming().senderId == existing().senderId &&
                          incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['readByUids']);
+                         isValidMessage(incoming());
         allow delete: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) && existing().senderId == request.auth.uid;
       }
 
@@ -627,9 +1142,11 @@ service cloud.firestore {
         allow create: if isSignedIn() &&
                          isValidId(conversationId) &&
                          isValidId(callId) &&
+                         exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+                         request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.memberUids &&
                          incoming().conversationId == conversationId &&
                          incoming().initiatorId == request.auth.uid &&
-                         request.auth.uid in incoming().memberUids &&
+                         incoming().memberUids == get(/databases/$(database)/documents/conversations/$(conversationId)).data.memberUids &&
                          incoming().status == 'RINGING' &&
                          incoming().keys().hasAll(['conversationId', 'memberUids', 'initiatorId', 'initiatorName', 'callType', 'status', 'provider', 'roomSlug', 'roomUrl', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(['conversationId', 'memberUids', 'initiatorId', 'initiatorName', 'callType', 'status', 'provider', 'roomSlug', 'roomUrl', 'createdAt', 'updatedAt']) &&

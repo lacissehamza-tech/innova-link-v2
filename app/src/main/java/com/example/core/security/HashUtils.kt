@@ -29,7 +29,12 @@ object HashUtils {
         return SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.US).format(date)
     }
 
-    fun buildReceiptText(project: VaultProject, strings: AppStrings): String {
+    fun buildReceiptText(
+        project: VaultProject,
+        strings: AppStrings,
+        ownerLabel: String = "Owner",
+        attachmentsLabel: String = "Attachments"
+    ): String {
         val timestampText = formatTimestamp(project.effectiveTimestamp)
         val attachments = if (project.attachmentNames.isEmpty()) "-" else project.attachmentNames.joinToString(", ")
         val sharedWith = if (project.sharedInstitutionNames.isEmpty()) "-" else project.sharedInstitutionNames.joinToString(", ")
@@ -39,11 +44,11 @@ object HashUtils {
             appendLine("========================================")
             appendLine("${strings.vaultRefLabel}: ${project.referenceCode}")
             appendLine("${strings.publishFieldTitle}: ${project.title}")
-            appendLine("Owner: ${project.ownerName}")
+            appendLine("$ownerLabel: ${project.ownerName}")
             appendLine("${strings.publishFieldCategory}: ${project.category}")
             appendLine("${strings.vaultAccessLevelLabel}: ${project.accessLevel}")
             appendLine("${strings.vaultShareWithInstitutions}: $sharedWith")
-            appendLine("Attachments: $attachments")
+            appendLine("$attachmentsLabel: $attachments")
             appendLine("${strings.vaultTimestampLabel}: $timestampText")
             appendLine("${strings.vaultDigestLabel}: ${project.effectiveHash}")
             appendLine("----------------------------------------")

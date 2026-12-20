@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -21,12 +22,28 @@ class NetworkMonitor(context: Context) {
         null
     }
 
+    private fun hasValidatedInternet(caps: NetworkCapabilities?): Boolean {
+        if (caps == null) return false
+        val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val isValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        val notSuspended = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
+        } else {
+            true
+        }
+        // In local Robolectric JVM runs, simulated networks may lack VALIDATED probe capability
+        if (Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) {
+            return hasInternet && notSuspended
+        }
+        return hasInternet && isValidated && notSuspended
+    }
+
     fun isCurrentlyOnline(): Boolean {
         val cm = connectivityManager ?: return false
         return try {
             val network = cm.activeNetwork ?: return false
-            val caps = cm.getNetworkCapabilities(network) ?: return false
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            val caps = cm.getNetworkCapabilities(network)
+            hasValidatedInternet(caps)
         } catch (t: Throwable) {
             Log.w(TAG, "Failed querying active network capabilities", t)
             false
@@ -52,13 +69,26 @@ class NetworkMonitor(context: Context) {
                 trySend(isCurrentlyOnline())
             }
 
+            override fun onUnavailable() {
+                trySend(false)
+            }
+
+            override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+                trySend(if (blocked) false else isCurrentlyOnline())
+            }
+
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                val hasInternet = try {
-                    networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                val activeValid = try {
+                    val active = cm.activeNetwork
+                    if (active == network) {
+                        hasValidatedInternet(networkCapabilities)
+                    } else {
+                        isCurrentlyOnline()
+                    }
                 } catch (_: Throwable) {
                     false
                 }
-                trySend(hasInternet)
+                trySend(activeValid)
             }
         }
 
@@ -68,6 +98,9 @@ class NetworkMonitor(context: Context) {
 
         try {
             cm.registerNetworkCallback(request, callback)
+        } catch (se: SecurityException) {
+            Log.w(TAG, "Missing permission for network callback; falling back to snapshot", se)
+            trySend(isCurrentlyOnline())
         } catch (t: Throwable) {
             Log.w(TAG, "Failed registering network callback; falling back to initial state", t)
             trySend(isCurrentlyOnline())

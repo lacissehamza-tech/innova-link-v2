@@ -88,21 +88,60 @@ enum class CallStatus {
     }
 }
 
+enum class AvailabilityStatus {
+    NONE, OPEN_TO_COLLAB, SEEKING_FUNDING, MENTORING, HIRING;
+
+    companion object {
+        fun safeValueOf(raw: String?): AvailabilityStatus =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: OPEN_TO_COLLAB
+    }
+}
+
+enum class AudiencePolicy {
+    EVERYONE, FOLLOWERS, NOBODY;
+
+    companion object {
+        fun safeValueOf(raw: String?): AudiencePolicy =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: EVERYONE
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ProfileEntry(
+    val id: String = "",
+    val title: String = "",
+    val organization: String = "",
+    val startYear: String = "",
+    val endYear: String = "",
+    val isCurrent: Boolean = false,
+    val description: String = ""
+)
+
 @Keep
 @IgnoreExtraProperties
 data class UserAccount(
     @DocumentId val id: String = "",
     val userId: String = "",
     val displayName: String = "",
+    val username: String = "",
     val email: String = "",
     val photoUrl: String = "",
+    val coverUrl: String = "",
     val profileType: String = ProfileType.STUDENT.name,
     val university: String = "",
     val institutionId: String = "",
     val specialization: String = "",
     val bio: String = "",
+    val city: String = "",
+    val country: String = "",
+    val spokenLanguages: List<String> = emptyList(),
+    val availabilityStatus: String = AvailabilityStatus.OPEN_TO_COLLAB.name,
     val skills: List<String> = emptyList(),
     val interests: List<String> = emptyList(),
+    val experience: List<ProfileEntry> = emptyList(),
+    val education: List<ProfileEntry> = emptyList(),
+    val externalLinks: Map<String, String> = emptyMap(),
     val verificationStatus: String = "UNVERIFIED",
     val verificationDocLabel: String = "",
     val verificationDocUrl: String = "",
@@ -110,9 +149,17 @@ data class UserAccount(
     val privacyAllowMessages: Boolean = true,
     val privacyAiConsent: Boolean = false,
     val privacyAnalyticsOptIn: Boolean = false,
+    val showEmailOnProfile: Boolean = false,
+    val showPublicVault: Boolean = true,
+    val showCareerTimeline: Boolean = true,
+    val showOnlineStatus: Boolean = true,
+    val whoCanMessage: String = AudiencePolicy.EVERYONE.name,
+    val whoCanMention: String = AudiencePolicy.EVERYONE.name,
     val biometricLockEnabled: Boolean = false,
     val preferredLanguage: String = "AR",
     val subscriptionTier: String = "FREE",
+    val followingCount: Long = 0L,
+    val lastActiveAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -140,18 +187,74 @@ data class PublicProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val displayName: String = "",
+    val username: String = "",
     val photoUrl: String = "",
+    val coverUrl: String = "",
     val profileType: String = ProfileType.STUDENT.name,
     val university: String = "",
     val specialization: String = "",
     val bio: String = "",
+    val city: String = "",
+    val country: String = "",
+    val spokenLanguages: List<String> = emptyList(),
+    val availabilityStatus: String = AvailabilityStatus.OPEN_TO_COLLAB.name,
     val skills: List<String> = emptyList(),
+    val interests: List<String> = emptyList(),
+    val experience: List<ProfileEntry> = emptyList(),
+    val education: List<ProfileEntry> = emptyList(),
+    val externalLinks: Map<String, String> = emptyMap(),
     val verified: Boolean = false,
     val discoverable: Boolean = true,
+    val allowMessages: Boolean = true,
+    val showPublicVault: Boolean = true,
+    val showCareerTimeline: Boolean = true,
+    val showOnlineStatus: Boolean = true,
+    val whoCanMessage: String = AudiencePolicy.EVERYONE.name,
+    val whoCanMention: String = AudiencePolicy.EVERYONE.name,
     val followersCount: Long = 0L,
+    val followingCount: Long = 0L,
     val followerUids: List<String> = emptyList(),
+    val searchTokens: List<String> = emptyList(),
+    val lastActiveAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FollowRecord(
+    @DocumentId val id: String = "",
+    val uid: String = "",
+    val displayName: String = "",
+    val username: String = "",
+    val photoUrl: String = "",
+    val profileType: String = ProfileType.STUDENT.name,
+    val verified: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class BlockedUserRecord(
+    @DocumentId val id: String = "",
+    val blockedUid: String = "",
+    val displayName: String = "",
+    val photoUrl: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudNotification(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "",
+    val body: String = "",
+    val type: String = "INFO",
+    val targetRoute: String = "home",
+    val targetId: String = "",
+    val read: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null
 )
 
 @Keep
@@ -168,11 +271,16 @@ data class VaultProject(
     val accessLevel: String = AccessLevel.PRIVATE.name,
     val sharedInstitutionIds: List<String> = emptyList(),
     val sharedInstitutionNames: List<String> = emptyList(),
+    val coInventorUids: List<String> = emptyList(),
+    val coInventorNames: List<String> = emptyList(),
     val attachmentNames: List<String> = emptyList(),
     val attachmentUrls: List<String> = emptyList(),
     val attachmentHashes: List<String> = emptyList(),
     val contentHashSha256: String = "",
     val sha256Digest: String = "",
+    val currentVersion: Int = 1,
+    val latestVersionHash: String = "",
+    val ndaRequired: Boolean = false,
     val disclaimerAccepted: Boolean = false,
     @ServerTimestamp val createdAtServer: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -193,6 +301,36 @@ data class VaultProject(
 
 @Keep
 @IgnoreExtraProperties
+data class VaultVersion(
+    @DocumentId val id: String = "",
+    val vaultId: String = "",
+    val versionNumber: Int = 1,
+    val title: String = "",
+    val description: String = "",
+    val notes: String = "",
+    val attachmentNames: List<String> = emptyList(),
+    val attachmentUrls: List<String> = emptyList(),
+    val attachmentHashes: List<String> = emptyList(),
+    val prevHashSha256: String = "",
+    val contentHashSha256: String = "",
+    @ServerTimestamp val createdAtServer: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class VaultAuditLog(
+    @DocumentId val id: String = "",
+    val vaultId: String = "",
+    val actorUid: String = "",
+    val actorName: String = "",
+    val action: String = "VIEWED",
+    val details: String = "",
+    val ndaAccepted: Boolean = false,
+    @ServerTimestamp val createdAtServer: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class CommunityPost(
     @DocumentId val id: String = "",
     val authorId: String = "",
@@ -210,6 +348,7 @@ data class CommunityPost(
     val likedByUids: List<String> = emptyList(),
     val commentsCount: Long = 0L,
     val trendingScore: Long = 0L,
+    val searchTokens: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -241,6 +380,23 @@ data class CollaborationRequest(
     val status: String = CollabStatus.OPEN.name,
     val visibility: String = "PUBLIC",
     val applicantUids: List<String> = emptyList(),
+    val searchTokens: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CollaborationApplicant(
+    @DocumentId val id: String = "",
+    val collabId: String = "",
+    val applicantUid: String = "",
+    val applicantName: String = "",
+    val applicantPhotoUrl: String = "",
+    val applicantRole: String = ProfileType.STUDENT.name,
+    val applicantUniversity: String = "",
+    val message: String = "",
+    val status: String = "PENDING",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -264,6 +420,18 @@ data class Institution(
     val followerUids: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class InstitutionDiscussion(
+    @DocumentId val id: String = "",
+    val institutionId: String = "",
+    val authorId: String = "",
+    val authorName: String = "",
+    val authorRole: String = ProfileType.STUDENT.name,
+    val text: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
 )
 
 @Keep
@@ -346,6 +514,7 @@ data class NotificationDeepLink(
     val conversationId: String? = null,
     val vaultId: String? = null,
     val callId: String? = null,
+    val targetId: String? = null,
     val eventTimeMillis: Long = System.currentTimeMillis()
 )
 

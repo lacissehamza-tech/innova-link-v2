@@ -38,7 +38,19 @@ data class AuthAccountStrings(
     val errorEmailPasswordDisabled: String,
     val errorTooManyRequests: String,
     val errorNetworkUnavailable: String,
-    val errorUserDisabled: String
+    val errorUserDisabled: String,
+    val errorRequiresRecentLogin: String,
+    val errorProviderAlreadyLinked: String,
+    val errorCredentialAlreadyInUse: String,
+    val errorCannotUnlinkLastProvider: String,
+    val errorMissingActivity: String,
+    val verificationEmailFailedMsg: String,
+    val errorGoogleUnavailable: String,
+    val errorGoogleConfigMissing: String,
+    val errorUnexpectedCredential: String,
+    val errorSignInFailed: String,
+    val provisioningErrorTitle: String,
+    val provisioningRetryButton: String
 )
 
 private val ArabicAuthAccountStrings = AuthAccountStrings(
@@ -79,7 +91,19 @@ private val ArabicAuthAccountStrings = AuthAccountStrings(
     errorEmailPasswordDisabled = "تسجيل الدخول بالبريد وكلمة المرور غير مفعّل في Firebase Console (Authentication).",
     errorTooManyRequests = "تم إجراء محاولات كثيرة. يرجى الانتظار قليلاً ثم إعادة المحاولة.",
     errorNetworkUnavailable = "تعذر الاتصال بالشبكة. تحقّق من الإنترنت ثم أعد المحاولة.",
-    errorUserDisabled = "تم تعطيل هذا الحساب من قِبل الإدارة."
+    errorUserDisabled = "تم تعطيل هذا الحساب من قِبل الإدارة." ,
+    errorRequiresRecentLogin = "تتطلب هذه العملية الحساسة إعادة تأكيد هويتك الآن.",
+    errorProviderAlreadyLinked = "طريقة الدخول هذه مرتبطة بحسابك مسبقاً.",
+    errorCredentialAlreadyInUse = "هذا الحساب أو البريد مرتبط بمستخدم آخر بالفعل.",
+    errorCannotUnlinkLastProvider = "يجب الإبقاء على طريقة دخول واحدة على الأقل في حسابك.",
+    errorMissingActivity = "تعذر فتح نافذة المصادقة من هذه الشاشة. أعد فتح التطبيق ثم حاول مجدداً.",
+    verificationEmailFailedMsg = "تم إنشاء حسابك لكن تعذر إرسال رسالة التفعيل الآن. يمكنك إعادة إرسالها من الشريط العلوي.",
+    errorGoogleUnavailable = "خدمة إدارة بيانات الاعتماد من Google غير متوفرة على هذا الجهاز.",
+    errorGoogleConfigMissing = "إعداد تسجيل الدخول عبر Google غير مكتمل (default_web_client_id مفقود).",
+    errorUnexpectedCredential = "نوع بيانات الاعتماد المستلمة غير متوقع.",
+    errorSignInFailed = "تعذر إكمال تسجيل الدخول. يرجى المحاولة مجدداً.",
+    provisioningErrorTitle = "تعذر إكمال تهيئة ملفك السحابي",
+    provisioningRetryButton = "إعادة المحاولة"
 )
 
 private val FrenchAuthAccountStrings = AuthAccountStrings(
@@ -120,7 +144,19 @@ private val FrenchAuthAccountStrings = AuthAccountStrings(
     errorEmailPasswordDisabled = "La connexion E-mail/Mot de passe n'est pas activée dans Firebase Console.",
     errorTooManyRequests = "Trop de tentatives. Veuillez patienter avant de réessayer.",
     errorNetworkUnavailable = "Réseau indisponible. Vérifiez votre connexion Internet.",
-    errorUserDisabled = "Ce compte a été désactivé."
+    errorUserDisabled = "Ce compte a été désactivé.",
+    errorRequiresRecentLogin = "Cette action sensible nécessite une nouvelle confirmation d'identité.",
+    errorProviderAlreadyLinked = "Ce mode de connexion est déjà associé à votre compte.",
+    errorCredentialAlreadyInUse = "Ces identifiants sont déjà associés à un autre compte.",
+    errorCannotUnlinkLastProvider = "Vous devez conserver au moins un mode de connexion actif.",
+    errorMissingActivity = "Impossible d'ouvrir la fenêtre d'authentification depuis ce contexte.",
+    verificationEmailFailedMsg = "Compte créé, mais l'envoi de l'e-mail de vérification a échoué. Vous pouvez le renvoyer depuis la bannière.",
+    errorGoogleUnavailable = "Le gestionnaire d'identifiants Google n'est pas disponible sur cet appareil.",
+    errorGoogleConfigMissing = "Configuration Google Sign-In incomplète (default_web_client_id manquant).",
+    errorUnexpectedCredential = "Type d'identifiant inattendu.",
+    errorSignInFailed = "Échec de la connexion. Veuillez réessayer.",
+    provisioningErrorTitle = "Impossible de finaliser votre profil cloud",
+    provisioningRetryButton = "Réessayer"
 )
 
 private val EnglishAuthAccountStrings = AuthAccountStrings(
@@ -161,7 +197,19 @@ private val EnglishAuthAccountStrings = AuthAccountStrings(
     errorEmailPasswordDisabled = "Email/Password sign-in is not enabled yet in Firebase Console.",
     errorTooManyRequests = "Too many attempts. Please wait a moment and try again.",
     errorNetworkUnavailable = "Network unavailable. Check your connection and try again.",
-    errorUserDisabled = "This account has been disabled."
+    errorUserDisabled = "This account has been disabled.",
+    errorRequiresRecentLogin = "This sensitive operation requires recent identity verification.",
+    errorProviderAlreadyLinked = "This sign-in method is already linked to your account.",
+    errorCredentialAlreadyInUse = "This credential is already linked to another account.",
+    errorCannotUnlinkLastProvider = "You must keep at least one active sign-in method on your account.",
+    errorMissingActivity = "Unable to launch authentication from this context.",
+    verificationEmailFailedMsg = "Account created, but we couldn't send the verification email yet. You can resend it from the banner.",
+    errorGoogleUnavailable = "Google Credential Manager is unavailable on this device.",
+    errorGoogleConfigMissing = "Google Sign-In configuration is missing (default_web_client_id not found).",
+    errorUnexpectedCredential = "Unexpected credential type returned.",
+    errorSignInFailed = "Sign-in failed. Please try again.",
+    provisioningErrorTitle = "Could not finish setting up your cloud profile",
+    provisioningRetryButton = "Retry"
 )
 
 fun authAccountStringsFor(language: AppLanguage): AuthAccountStrings = when (language) {

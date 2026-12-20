@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "vault_receipts")
@@ -33,7 +35,10 @@ data class NotificationEntity(
     val body: String,
     val type: String,
     val timestampMillis: Long = System.currentTimeMillis(),
-    val readFlag: Boolean = false
+    val readFlag: Boolean = false,
+    val remoteId: String = "",
+    val targetRoute: String = "home",
+    val targetId: String = ""
 )
 
 @Dao
@@ -56,11 +61,17 @@ interface VaultReceiptDao {
 
 @Dao
 interface NotificationDao {
-    @Query("SELECT * FROM notifications WHERE userId = :userId ORDER BY timestampMillis DESC LIMIT 30")
+    @Query("SELECT * FROM notifications WHERE userId = :userId ORDER BY timestampMillis DESC LIMIT 60")
     fun observeNotifications(userId: String): Flow<List<NotificationEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(notification: NotificationEntity)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM notifications WHERE userId = :userId AND remoteId = :remoteId)")
+    suspend fun existsByRemoteId(userId: String, remoteId: String): Boolean
+
+    @Query("UPDATE notifications SET readFlag = 1 WHERE userId = :userId AND remoteId = :remoteId")
+    suspend fun markReadByRemoteId(userId: String, remoteId: String)
 
     @Query("UPDATE notifications SET readFlag = 1 WHERE userId = :userId")
     suspend fun markAllRead(userId: String)
@@ -71,7 +82,7 @@ interface NotificationDao {
 
 @Database(
     entities = [VaultReceiptEntity::class, NotificationEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class InnovaDatabase : RoomDatabase() {
@@ -82,13 +93,24 @@ abstract class InnovaDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: InnovaDatabase? = null
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notifications ADD COLUMN remoteId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE notifications ADD COLUMN targetRoute TEXT NOT NULL DEFAULT 'home'")
+                db.execSQL("ALTER TABLE notifications ADD COLUMN targetId TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): InnovaDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     InnovaDatabase::class.java,
                     "innova_link_local.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

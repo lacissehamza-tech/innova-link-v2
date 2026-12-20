@@ -30,8 +30,10 @@ data class AppPreferences(
     val analyticsOptIn: Boolean = false,
     val pendingDisplayName: String = "",
     val pendingRole: ProfileType = ProfileType.STUDENT,
-    val pendingUniversity: String = "Abbas Laghrour University, Khenchela",
-    val pendingSpecialization: String = "Computer Science & AI",
+    val pendingUniversity: String = "",
+    val pendingSpecialization: String = "",
+    val pendingEmail: String = "",
+    val pendingTimestampMs: Long = 0L,
     val hubColorIndex: Int = 0,
     val pendingFcmToken: String? = null
 )
@@ -47,6 +49,8 @@ class PreferencesManager(private val context: Context) {
         val PENDING_ROLE = stringPreferencesKey("pending_role")
         val PENDING_UNIVERSITY = stringPreferencesKey("pending_university")
         val PENDING_SPECIALIZATION = stringPreferencesKey("pending_specialization")
+        val PENDING_EMAIL = stringPreferencesKey("pending_email")
+        val PENDING_TIMESTAMP_MS = stringPreferencesKey("pending_timestamp_ms")
         val HUB_COLOR_INDEX = intPreferencesKey("hub_color_index")
         val PENDING_FCM_TOKEN = stringPreferencesKey("pending_fcm_token")
     }
@@ -70,8 +74,10 @@ class PreferencesManager(private val context: Context) {
                 analyticsOptIn = prefs[Keys.ANALYTICS_OPT_IN] ?: false,
                 pendingDisplayName = prefs[Keys.PENDING_DISPLAY_NAME] ?: "",
                 pendingRole = ProfileType.safeValueOf(prefs[Keys.PENDING_ROLE]),
-                pendingUniversity = prefs[Keys.PENDING_UNIVERSITY] ?: "Abbas Laghrour University, Khenchela",
-                pendingSpecialization = prefs[Keys.PENDING_SPECIALIZATION] ?: "Computer Science & AI",
+                pendingUniversity = prefs[Keys.PENDING_UNIVERSITY] ?: "",
+                pendingSpecialization = prefs[Keys.PENDING_SPECIALIZATION] ?: "",
+                pendingEmail = prefs[Keys.PENDING_EMAIL] ?: "",
+                pendingTimestampMs = prefs[Keys.PENDING_TIMESTAMP_MS]?.toLongOrNull() ?: 0L,
                 hubColorIndex = (prefs[Keys.HUB_COLOR_INDEX] ?: 0).coerceAtLeast(0),
                 pendingFcmToken = prefs[Keys.PENDING_FCM_TOKEN]?.takeIf { it.isNotBlank() }
             )
@@ -112,13 +118,16 @@ class PreferencesManager(private val context: Context) {
         displayName: String = "",
         role: ProfileType,
         university: String,
-        specialization: String
+        specialization: String,
+        email: String = ""
     ) {
         context.dataStore.edit {
             it[Keys.PENDING_DISPLAY_NAME] = displayName.trim().take(80)
             it[Keys.PENDING_ROLE] = role.name
             it[Keys.PENDING_UNIVERSITY] = university.trim()
             it[Keys.PENDING_SPECIALIZATION] = specialization.trim()
+            it[Keys.PENDING_EMAIL] = email.trim().lowercase()
+            it[Keys.PENDING_TIMESTAMP_MS] = System.currentTimeMillis().toString()
         }
     }
 
@@ -128,6 +137,8 @@ class PreferencesManager(private val context: Context) {
             it.remove(Keys.PENDING_ROLE)
             it.remove(Keys.PENDING_UNIVERSITY)
             it.remove(Keys.PENDING_SPECIALIZATION)
+            it.remove(Keys.PENDING_EMAIL)
+            it.remove(Keys.PENDING_TIMESTAMP_MS)
         }
     }
 }

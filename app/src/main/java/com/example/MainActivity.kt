@@ -4,9 +4,9 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.notifications.NotificationHelper
 import com.example.core.security.FirebaseBootstrap
@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 private const val TAG = "MainActivity"
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val pendingDeepLink = MutableStateFlow<NotificationDeepLink?>(null)
 

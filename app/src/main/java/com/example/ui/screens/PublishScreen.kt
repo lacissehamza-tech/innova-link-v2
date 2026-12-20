@@ -99,8 +99,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.Switch
 import com.example.R
+import com.example.core.i18n.LocalAppLanguage
 import com.example.core.i18n.LocalAppStrings
+import com.example.core.i18n.profileExtendedStringsFor
 import com.example.core.security.BiometricHelper
 import com.example.core.security.ConfidentialScreenEffect
 import com.example.core.security.HashUtils
@@ -113,7 +117,13 @@ import com.example.data.model.ApprovedViewer
 import com.example.data.model.Institution
 import com.example.data.model.PublicProfile
 import com.example.data.model.UiState
+import com.example.data.model.VaultAuditLog
 import com.example.data.model.VaultProject
+import com.example.data.model.VaultVersion
+import com.example.ui.screens.profile.VaultVerifyDialog
+import com.example.ui.screens.vault.VaultAuditTrailCard
+import com.example.ui.screens.vault.VaultQrAndPdfCard
+import com.example.ui.screens.vault.VaultVersionChainCard
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DeepViolet
@@ -157,9 +167,13 @@ fun PublishScreen(
     vaultProjectsState: UiState<List<VaultProject>>,
     publicProfilesState: UiState<List<PublicProfile>> = UiState.Success(emptyList()),
     approvedViewersState: UiState<List<ApprovedViewer>> = UiState.Success(emptyList()),
+    vaultVersionsState: UiState<List<VaultVersion>> = UiState.Success(emptyList()),
+    vaultAuditLogsState: UiState<List<VaultAuditLog>> = UiState.Success(emptyList()),
     onSelectVaultForReviewers: (String?) -> Unit = {},
     onAddApprovedViewer: (vaultId: String, viewerUid: String, viewerName: String, viewerRole: String, onDone: () -> Unit) -> Unit = { _, _, _, _, _ -> },
     onRemoveApprovedViewer: (vaultId: String, viewerUid: String, onDone: () -> Unit) -> Unit = { _, _, _ -> },
+    onCreateVaultVersion: (context: Context, vault: VaultProject, newTitle: String, newDescription: String, notes: String, attachments: List<LocalAttachmentDraft>, onCreated: (VaultVersion) -> Unit) -> Unit = { _, _, _, _, _, _, _ -> },
+    onVerifyVault: (String, (VaultProject?) -> Unit) -> Unit = { _, cb -> cb(null) },
     onDraftChange: (title: String, description: String, category: String) -> Unit,
     onOpenAiAssistant: (String) -> Unit,
     onCreatePost: (
@@ -178,6 +192,8 @@ fun PublishScreen(
         category: String,
         accessLevel: AccessLevel,
         sharedInstitutions: List<Institution>,
+        coInventors: List<PublicProfile>,
+        ndaRequired: Boolean,
         attachments: List<LocalAttachmentDraft>,
         disclaimerAccepted: Boolean,
         onCreated: (VaultProject) -> Unit
@@ -199,6 +215,8 @@ fun PublishScreen(
     onNotifySnackbar: (String) -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val currentLanguage = LocalAppLanguage.current
+    val extStrings = remember(currentLanguage) { profileExtendedStringsFor(currentLanguage) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -210,10 +228,13 @@ fun PublishScreen(
 
     // Vault states
     var accessLevel by remember { mutableStateOf(AccessLevel.PRIVATE) }
+    var ndaRequired by remember { mutableStateOf(false) }
     var disclaimerAccepted by remember { mutableStateOf(false) }
     val attachmentDrafts = remember { mutableStateListOf<LocalAttachmentDraft>() }
     val selectedInstitutionIds = remember { mutableStateListOf<String>() }
+    val selectedCoInventorUids = remember { mutableStateListOf<String>() }
     var activeCertificate by remember { mutableStateOf<VaultProject?>(null) }
+    var showVerifyDialog by remember { mutableStateOf(false) }
 
     // Protect entire Innovation Vault workspace and certificate preview with FLAG_SECURE
     ConfidentialScreenEffect(enabled = selectedMode == 1 || activeCertificate != null)
@@ -788,6 +809,36 @@ fun PublishScreen(
                                 }
                             }
 
+                            val coInventorCandidates = publicProfiles.filter { it.userId != currentUserId }
+                            if (coInventorCandidates.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(extStrings.vaultCoInventorsLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    coInventorCandidates.take(8).forEach { prof ->
+                                        val picked = prof.userId in selectedCoInventorUids
+                                        FilterChip(
+                                            selected = picked,
+                                            onClick = {
+                                                if (picked) selectedCoInventorUids.remove(prof.userId)
+                                                else selectedCoInventorUids.add(prof.userId)
+                                            },
+                                            label = { Text(prof.displayName.take(24)) }
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(extStrings.vaultNdaRequiredLabel, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                Switch(checked = ndaRequired, onCheckedChange = { ndaRequired = it })
+                            }
+
                             Spacer(modifier = Modifier.height(12.dp))
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
@@ -818,6 +869,7 @@ fun PublishScreen(
                                 onClick = {
                                     stopDraftPlayer()
                                     val chosenInsts = institutions.filter { it.id in selectedInstitutionIds }
+                                    val chosenCoInventors = publicProfiles.filter { it.userId in selectedCoInventorUids }
                                     onCreateVaultProject(
                                         context,
                                         title,
@@ -825,11 +877,15 @@ fun PublishScreen(
                                         category,
                                         accessLevel,
                                         chosenInsts,
+                                        chosenCoInventors,
+                                        ndaRequired,
                                         attachmentDrafts.toList(),
                                         disclaimerAccepted
                                     ) { created ->
                                         onDraftChange("", "", category)
                                         attachmentDrafts.clear()
+                                        selectedCoInventorUids.clear()
+                                        ndaRequired = false
                                         disclaimerAccepted = false
                                         activeCertificate = created
                                     }
@@ -897,6 +953,12 @@ fun PublishScreen(
 
             if (selectedMode == 1) {
                 item {
+                    OutlinedButton(onClick = { showVerifyDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(extStrings.vaultVerifyButton)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = strings.vaultMySubmissions,
                         style = MaterialTheme.typography.titleMedium,
@@ -957,6 +1019,19 @@ fun PublishScreen(
         }
     }
 
+    if (showVerifyDialog) {
+        VaultVerifyDialog(
+            onVerify = onVerifyVault,
+            onOpenCertificate = { proj ->
+                showVerifyDialog = false
+                activeCertificate = proj
+            },
+            onDismiss = { showVerifyDialog = false },
+            strings = strings,
+            extStrings = extStrings
+        )
+    }
+
     if (activeCertificate != null) {
         val currentCert = vaultProjects.firstOrNull { it.id == activeCertificate!!.id } ?: activeCertificate!!
         VaultCertificateSheet(
@@ -965,6 +1040,8 @@ fun PublishScreen(
             institutions = institutions,
             publicProfiles = publicProfiles,
             approvedViewersState = approvedViewersState,
+            vaultVersionsState = vaultVersionsState,
+            vaultAuditLogsState = vaultAuditLogsState,
             onLoadApprovedViewers = onSelectVaultForReviewers,
             onAddApprovedViewer = { viewerUid, viewerName, viewerRole, onDone ->
                 onAddApprovedViewer(currentCert.id, viewerUid, viewerName, viewerRole) {
@@ -975,6 +1052,12 @@ fun PublishScreen(
             onRemoveApprovedViewer = { viewerUid ->
                 onRemoveApprovedViewer(currentCert.id, viewerUid) {
                     onNotifySnackbar(strings.successSaved)
+                }
+            },
+            onCreateVersion = { newTitle, newDesc, notes, onDone ->
+                onCreateVaultVersion(context, currentCert, newTitle, newDesc, notes, emptyList()) {
+                    onNotifySnackbar(strings.successSaved)
+                    onDone()
                 }
             },
             onUpdateAccess = { newAccess, chosenInsts, onDone ->
@@ -1004,13 +1087,18 @@ fun VaultCertificateSheet(
     institutions: List<Institution> = emptyList(),
     publicProfiles: List<PublicProfile> = emptyList(),
     approvedViewersState: UiState<List<ApprovedViewer>> = UiState.Success(emptyList()),
+    vaultVersionsState: UiState<List<VaultVersion>> = UiState.Success(emptyList()),
+    vaultAuditLogsState: UiState<List<VaultAuditLog>> = UiState.Success(emptyList()),
     onLoadApprovedViewers: ((String?) -> Unit)? = null,
     onAddApprovedViewer: ((viewerUid: String, viewerName: String, viewerRole: String, onDone: () -> Unit) -> Unit)? = null,
     onRemoveApprovedViewer: ((viewerUid: String) -> Unit)? = null,
+    onCreateVersion: ((newTitle: String, newDescription: String, notes: String, onDone: () -> Unit) -> Unit)? = null,
     onUpdateAccess: ((accessLevel: AccessLevel, sharedInstitutions: List<Institution>, onDone: () -> Unit) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val currentLanguage = LocalAppLanguage.current
+    val extStrings = remember(currentLanguage) { profileExtendedStringsFor(currentLanguage) }
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     var copiedJustNow by remember(project.id) { mutableStateOf(false) }
@@ -1524,6 +1612,36 @@ fun VaultCertificateSheet(
             }
 
             item {
+                VaultQrAndPdfCard(
+                    context = context,
+                    project = project,
+                    strings = strings,
+                    extStrings = extStrings,
+                    onNotify = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                )
+            }
+
+            item {
+                VaultVersionChainCard(
+                    project = project,
+                    currentUserId = currentUserId,
+                    versionsState = vaultVersionsState,
+                    onCreateVersion = onCreateVersion,
+                    strings = strings,
+                    extStrings = extStrings
+                )
+            }
+
+            if (project.effectiveOwnerId == currentUserId && project.id.isNotBlank()) {
+                item {
+                    VaultAuditTrailCard(
+                        auditLogsState = vaultAuditLogsState,
+                        extStrings = extStrings
+                    )
+                }
+            }
+
+            item {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = AmberWarning.copy(alpha = 0.14f)
@@ -1541,7 +1659,12 @@ fun VaultCertificateSheet(
                     text = strings.vaultExportReceipt,
                     leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null, tint = Color.White) },
                     onClick = {
-                        val receipt = HashUtils.buildReceiptText(project, strings)
+                        val receipt = HashUtils.buildReceiptText(
+                            project,
+                            strings,
+                            extStrings.certificateOwnerLabel,
+                            extStrings.certificateAttachmentsLabel
+                        )
                         HashUtils.shareText(context, "${project.referenceCode} Receipt", receipt)
                     },
                     modifier = Modifier

@@ -81,6 +81,7 @@ interface AppStrings {
     val explorePending: String
     val exploreEmptyTitle: String
     val exploreEmptyBody: String
+    val exploreMessagesDisabled: String
     // Publish & Innovation Protection Vault
     val publishTitle: String
     val publishModeFeed: String
@@ -118,6 +119,8 @@ interface AppStrings {
     val vaultLegalNoticeTitle: String
     val vaultLegalNoticeBody: String
     val vaultMySubmissions: String
+    val vaultShowAllButton: String
+    val vaultShowLessButton: String
     val vaultEmptyTitle: String
     val vaultEmptyBody: String
     // Messages
@@ -387,6 +390,7 @@ object ArabicStrings : AppStrings {
     override val explorePending = "قيد المراجعة"
     override val exploreEmptyTitle = "لا توجد نتائج مطابقة"
     override val exploreEmptyBody = "جرّب تغيير كلمات البحث أو تصفية التصنيفات."
+    override val exploreMessagesDisabled = "هذا المستخدم أوقف استقبال رسائل التعاون الخاصة."
     override val publishTitle = "استوديو الابتكار والنشر"
     override val publishModeFeed = "منشور مجتمعي"
     override val publishModeVault = "توثيق في الخزنة"
@@ -422,6 +426,8 @@ object ArabicStrings : AppStrings {
     override val vaultLegalNoticeTitle = "تنبيه قانوني مهم"
     override val vaultLegalNoticeBody = "يُثبت هذا الوصل والبصمة الزمنية تاريخ تسجيل البيانات في منصة INNOVA LINK فقط، ولا يغني عن إجراءات تسجيل الملكية الفكرية لدى الهيئات الوطنية المختصة (مثل المعهد الوطني الجزائري للملكية الصناعية INAPI)."
     override val vaultMySubmissions = "سجل إيداعاتي السابقة"
+    override val vaultShowAllButton = "عرض كل الإيداعات"
+    override val vaultShowLessButton = "إظهار عدد أقل"
     override val vaultEmptyTitle = "خزنة الابتكار فارغة"
     override val vaultEmptyBody = "سجّل أول فكرة مشروع لتحصل على رقم مرجعي وبصمة زمنية قابلة للتصدير."
     override val messagesTitle = "المحادثات والتواصل"
@@ -682,6 +688,7 @@ object FrenchStrings : AppStrings {
     override val explorePending = "En vérification"
     override val exploreEmptyTitle = "Aucun résultat trouvé"
     override val exploreEmptyBody = "Essayez d'autres mots-clés ou modifiez les filtres."
+    override val exploreMessagesDisabled = "Cet utilisateur a désactivé les messages de collaboration."
     override val publishTitle = "Studio d'Innovation"
     override val publishModeFeed = "Publication"
     override val publishModeVault = "Coffre Protection"
@@ -717,6 +724,8 @@ object FrenchStrings : AppStrings {
     override val vaultLegalNoticeTitle = "Mention légale importante"
     override val vaultLegalNoticeBody = "Ce certificat horodaté atteste l'antériorité technique du dépôt dans INNOVA LINK mais ne remplace pas un brevet ou un dépôt légal auprès des organismes officiels (INAPI / OMPI)."
     override val vaultMySubmissions = "Mes dépôts précédents"
+    override val vaultShowAllButton = "Afficher tous les dépôts"
+    override val vaultShowLessButton = "Afficher moins"
     override val vaultEmptyTitle = "Coffre d'innovation vide"
     override val vaultEmptyBody = "Enregistrez votre premier projet pour générer un reçu numérique horodaté."
     override val messagesTitle = "Messagerie & Équipes"
@@ -977,6 +986,7 @@ object EnglishStrings : AppStrings {
     override val explorePending = "Pending Review"
     override val exploreEmptyTitle = "No Matching Results"
     override val exploreEmptyBody = "Try adjusting your search query or category filter."
+    override val exploreMessagesDisabled = "This user has disabled collaboration messages."
     override val publishTitle = "Innovation & Publish Studio"
     override val publishModeFeed = "Community Post"
     override val publishModeVault = "Vault Protection"
@@ -1012,6 +1022,8 @@ object EnglishStrings : AppStrings {
     override val vaultLegalNoticeTitle = "Important Legal Notice"
     override val vaultLegalNoticeBody = "A timestamp or registration receipt records platform submission metadata only and is not guaranteed legal intellectual-property protection or a substitute for formal patent/IP filing (e.g., INAPI / WIPO)."
     override val vaultMySubmissions = "Previous Vault Submissions"
+    override val vaultShowAllButton = "Show all submissions"
+    override val vaultShowLessButton = "Show fewer"
     override val vaultEmptyTitle = "Your Vault Is Empty"
     override val vaultEmptyBody = "Register an innovative idea to generate a timestamped certificate and exportable receipt."
     override val messagesTitle = "Messages & Teams"
