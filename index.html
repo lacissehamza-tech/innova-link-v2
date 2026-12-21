@@ -1,158 +1,292 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>INNOVA LINK — تسجيل الدخول</title>
+  <title>INNOVA LINK</title>
   <style>
     :root {
-      --bg: #f4f7fb;
-      --card: #ffffff;
-      --primary: #1d6fd8;
+      --bg: #f3f6fb;
+      --card: rgba(255, 255, 255, 0.92);
       --text: #0f172a;
-      --muted: #475569;
-      --border: #cbd5e1;
-      --err: #b91c1c;
+      --muted: #64748b;
+      --primary: #1877f2;
+      --primary-hover: #1464d0;
+      --secondary: #1e293b;
+      --border: #dbe4f0;
+      --danger: #dc2626;
       --ok: #15803d;
     }
-    * { box-sizing: border-box; }
+
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       margin: 0;
       min-height: 100vh;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(180deg, #eef4ff 0%, var(--bg) 100%);
+      color: var(--text);
       display: grid;
       place-items: center;
       padding: 20px;
-      background: var(--bg);
-      color: var(--text);
-      font-family: system-ui, -apple-system, sans-serif;
     }
+
     .card {
       width: 100%;
-      max-width: 400px;
+      max-width: 420px;
       background: var(--card);
+      backdrop-filter: blur(12px);
       border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 24px;
+      border-radius: 18px;
+      padding: 28px 24px;
+      box-shadow: 0 18px 45px rgba(15, 23, 42, 0.08);
     }
-    h1 { margin: 0 0 6px; font-size: 22px; }
-    p.sub { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
-    label { display: block; font-size: 13px; margin: 10px 0 4px; }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 20px;
+      letter-spacing: 0.4px;
+    }
+
+    .subtitle {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .field {
+      margin-bottom: 12px;
+    }
+
     input {
       width: 100%;
-      padding: 11px 12px;
+      padding: 12px 14px;
+      border-radius: 12px;
       border: 1px solid var(--border);
-      border-radius: 10px;
-      font-size: 15px;
+      background: #ffffff;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
     }
+
+    input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(24, 119, 242, 0.14);
+    }
+
     button {
       width: 100%;
-      margin-top: 14px;
-      padding: 12px;
-      border: 0;
-      border-radius: 10px;
-      background: var(--primary);
-      color: #fff;
-      font-size: 15px;
+      padding: 12px 14px;
+      border: none;
+      border-radius: 12px;
+      font-size: 14px;
       font-weight: 600;
       cursor: pointer;
+      margin-top: 8px;
+      transition: background 0.15s ease, opacity 0.15s ease;
     }
-    .secondary { background: #334155; margin-top: 8px; }
-    #msg { margin-top: 12px; font-size: 13px; min-height: 18px; }
-    .err { color: var(--err); }
-    .ok { color: var(--ok); }
-    #userBox { display: none; margin-top: 14px; }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-secondary {
+      background: var(--secondary);
+      color: #ffffff;
+    }
+
+    .btn-outline {
+      background: #ffffff;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .msg {
+      margin-top: 14px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--danger);
+      word-break: break-word;
+    }
+
+    .msg.ok {
+      color: var(--ok);
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    .profile-box {
+      border: 1px solid var(--border);
+      background: #f8fbff;
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+
+    .profile-box p {
+      margin: 6px 0;
+      font-size: 14px;
+    }
   </style>
 </head>
 <body>
-  <div class="card">
-    <h1>INNOVA LINK</h1>
-    <p class="sub">تسجيل الدخول عبر Firebase Authentication</p>
+  <main class="card">
+    <div id="authView">
+      <h1>INNOVA LINK</h1>
+      <p class="subtitle">تسجيل الدخول عبر Firebase Authentication</p>
 
-    <form id="authForm">
-      <label for="email">البريد الإلكتروني</label>
-      <input id="email" type="email" required autocomplete="email" />
+      <div class="field">
+        <input id="emailInput" type="email" placeholder="البريد الإلكتروني" autocomplete="email" />
+      </div>
+      <div class="field">
+        <input id="passwordInput" type="password" placeholder="كلمة المرور (6 أحرف فأكثر)" autocomplete="current-password" />
+      </div>
 
-      <label for="password">كلمة المرور</label>
-      <input id="password" type="password" required minlength="6" autocomplete="current-password" />
+      <button id="loginBtn" class="btn-primary" type="button">دخول</button>
+      <button id="signupBtn" class="btn-secondary" type="button">إنشاء حساب جديد</button>
+      <button id="googleBtn" class="btn-outline" type="button">المتابعة عبر Google</button>
 
-      <button type="submit">دخول</button>
-      <button type="button" id="signupBtn" class="secondary">إنشاء حساب جديد</button>
-    </form>
-
-    <div id="userBox">
-      <p id="userInfo"></p>
-      <button type="button" id="logoutBtn" class="secondary">تسجيل الخروج</button>
+      <div id="authMsg" class="msg"></div>
     </div>
 
-    <div id="msg"></div>
-  </div>
+    <div id="appView" class="hidden">
+      <h1>مرحباً بك في INNOVA LINK</h1>
+      <p class="subtitle">تم تسجيل الدخول بنجاح</p>
+
+      <div class="profile-box">
+        <p><strong>البريد:</strong> <span id="userEmail"></span></p>
+        <p><strong>المعرّف (UID):</strong> <span id="userUid"></span></p>
+      </div>
+
+      <button id="logoutBtn" class="btn-outline" type="button">تسجيل الخروج</button>
+      <div id="appMsg" class="msg ok"></div>
+    </div>
+  </main>
 
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
     import {
       getAuth,
+      onAuthStateChanged,
       signInWithEmailAndPassword,
       createUserWithEmailAndPassword,
-      signOut,
-      onAuthStateChanged
-    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+      GoogleAuthProvider,
+      signInWithPopup,
+      signOut
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import {
+      getFirestore,
+      doc,
+      setDoc,
+      serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
     const firebaseConfig = {
-      apiKey: "AIzaSyAYT1RIjepqSiBEoVDzFTZL1MNbW4q9Y0s",
+      apiKey: "AIzaSyBba8k2evgth8SH60aLwEHAC5gBGTBZHyk",
       authDomain: "innova-link.firebaseapp.com",
       projectId: "innova-link",
       storageBucket: "innova-link.firebasestorage.app",
       messagingSenderId: "517311503129",
-      appId: "1:517311503129:web:75998c6992df7e45d88388"
+      appId: "1:517311503129:web:innova-link"
     };
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
+    const db = getFirestore(app);
+    const googleProvider = new GoogleAuthProvider();
 
-    const form = document.getElementById("authForm");
-    const signupBtn = document.getElementById("signupBtn");
-    const logoutBtn = document.getElementById("logoutBtn");
-    const userBox = document.getElementById("userBox");
-    const userInfo = document.getElementById("userInfo");
-    const msg = document.getElementById("msg");
+    const authView = document.getElementById("authView");
+    const appView = document.getElementById("appView");
+    const emailInput = document.getElementById("emailInput");
+    const passwordInput = document.getElementById("passwordInput");
+    const authMsg = document.getElementById("authMsg");
+    const appMsg = document.getElementById("appMsg");
+    const userEmail = document.getElementById("userEmail");
+    const userUid = document.getElementById("userUid");
 
-    const setMsg = (text, isErr = false) => {
-      msg.textContent = text;
-      msg.className = isErr ? "err" : "ok";
-    };
+    function setError(el, text) {
+      el.className = "msg";
+      el.textContent = text;
+    }
 
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      setMsg("");
+    function setOk(el, text) {
+      el.className = "msg ok";
+      el.textContent = text;
+    }
+
+    async function syncUserProfile(user) {
+      await setDoc(
+        doc(db, "users", user.uid),
+        {
+          email: user.email || "",
+          lastLoginAt: serverTimestamp()
+        },
+        { merge: true }
+      );
+    }
+
+    document.getElementById("loginBtn").addEventListener("click", async () => {
+      setError(authMsg, "");
       try {
-        await signInWithEmailAndPassword(auth, form.email.value.trim(), form.password.value);
+        const cred = await signInWithEmailAndPassword(
+          auth,
+          emailInput.value.trim(),
+          passwordInput.value
+        );
+        await syncUserProfile(cred.user);
       } catch (err) {
-        setMsg(err.message, true);
+        setError(authMsg, `Firebase: Error (${err.code || err.message})`);
       }
     });
 
-    signupBtn.addEventListener("click", async () => {
-      setMsg("");
+    document.getElementById("signupBtn").addEventListener("click", async () => {
+      setError(authMsg, "");
       try {
-        await createUserWithEmailAndPassword(auth, form.email.value.trim(), form.password.value);
+        const cred = await createUserWithEmailAndPassword(
+          auth,
+          emailInput.value.trim(),
+          passwordInput.value
+        );
+        await syncUserProfile(cred.user);
       } catch (err) {
-        setMsg(err.message, true);
+        setError(authMsg, `Firebase: Error (${err.code || err.message})`);
       }
     });
 
-    logoutBtn.addEventListener("click", async () => {
-      setMsg("");
+    document.getElementById("googleBtn").addEventListener("click", async () => {
+      setError(authMsg, "");
+      try {
+        const cred = await signInWithPopup(auth, googleProvider);
+        await syncUserProfile(cred.user);
+      } catch (err) {
+        setError(authMsg, `Firebase: Error (${err.code || err.message})`);
+      }
+    });
+
+    document.getElementById("logoutBtn").addEventListener("click", async () => {
       await signOut(auth);
+      setOk(authMsg, "تم تسجيل الخروج.");
     });
 
     onAuthStateChanged(auth, (user) => {
       if (user) {
-        form.style.display = "none";
-        userBox.style.display = "block";
-        userInfo.textContent = "تم الدخول باسم: " + (user.email || user.uid);
+        userEmail.textContent = user.email || "حساب Google";
+        userUid.textContent = user.uid;
+        authView.classList.add("hidden");
+        appView.classList.remove("hidden");
+        setOk(appMsg, "الجلسة نشطة.");
       } else {
-        userBox.style.display = "none";
-        form.style.display = "block";
+        authView.classList.remove("hidden");
+        appView.classList.add("hidden");
       }
     });
   </script>
