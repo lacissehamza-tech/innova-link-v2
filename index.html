@@ -7,187 +7,133 @@
   <style>
     :root {
       --bg: #f3f6fb;
-      --card: rgba(255, 255, 255, 0.92);
+      --card: rgba(255, 255, 255, 0.94);
       --text: #0f172a;
       --muted: #64748b;
       --primary: #1877f2;
-      --primary-hover: #1464d0;
-      --secondary: #1e293b;
       --border: #dbe4f0;
-      --danger: #dc2626;
       --ok: #15803d;
+      --err: #dc2626;
     }
-
-    * {
-      box-sizing: border-box;
-    }
-
+    * { box-sizing: border-box; }
     body {
       margin: 0;
       min-height: 100vh;
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-family: system-ui, -apple-system, sans-serif;
       background: linear-gradient(180deg, #eef4ff 0%, var(--bg) 100%);
       color: var(--text);
-      display: grid;
-      place-items: center;
-      padding: 20px;
+      padding: 16px;
     }
-
+    .wrap {
+      max-width: 540px;
+      margin: 0 auto;
+      display: grid;
+      gap: 14px;
+    }
     .card {
-      width: 100%;
-      max-width: 420px;
       background: var(--card);
       backdrop-filter: blur(12px);
       border: 1px solid var(--border);
       border-radius: 18px;
-      padding: 28px 24px;
-      box-shadow: 0 18px 45px rgba(15, 23, 42, 0.08);
+      padding: 20px;
+      box-shadow: 0 14px 35px rgba(15, 23, 42, 0.06);
     }
-
-    h1 {
-      margin: 0 0 6px;
-      font-size: 20px;
-      letter-spacing: 0.4px;
-    }
-
-    .subtitle {
-      margin: 0 0 20px;
-      color: var(--muted);
-      font-size: 13px;
-    }
-
-    .field {
-      margin-bottom: 12px;
-    }
-
-    input {
+    h1, h2 { margin: 0 0 8px; }
+    h1 { font-size: 20px; }
+    h2 { font-size: 16px; }
+    .muted { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+    input, textarea {
       width: 100%;
-      padding: 12px 14px;
+      padding: 11px 13px;
       border-radius: 12px;
       border: 1px solid var(--border);
-      background: #ffffff;
+      background: #fff;
       color: var(--text);
       font-size: 14px;
+      margin-bottom: 10px;
       outline: none;
     }
-
-    input:focus {
-      border-color: var(--primary);
-      box-shadow: 0 0 0 3px rgba(24, 119, 242, 0.14);
-    }
-
+    textarea { min-height: 80px; resize: vertical; }
     button {
       width: 100%;
-      padding: 12px 14px;
+      padding: 11px 14px;
       border: none;
       border-radius: 12px;
       font-size: 14px;
       font-weight: 600;
       cursor: pointer;
-      margin-top: 8px;
-      transition: background 0.15s ease, opacity 0.15s ease;
+      margin-top: 6px;
     }
-
-    .btn-primary {
-      background: var(--primary);
-      color: #ffffff;
-    }
-
-    .btn-primary:hover {
-      background: var(--primary-hover);
-    }
-
-    .btn-secondary {
-      background: var(--secondary);
-      color: #ffffff;
-    }
-
-    .btn-outline {
-      background: #ffffff;
-      color: var(--text);
-      border: 1px solid var(--border);
-    }
-
-    .msg {
-      margin-top: 14px;
-      font-size: 13px;
-      line-height: 1.5;
-      color: var(--danger);
-      word-break: break-word;
-    }
-
-    .msg.ok {
-      color: var(--ok);
-    }
-
-    .hidden {
-      display: none;
-    }
-
-    .profile-box {
-      border: 1px solid var(--border);
-      background: #f8fbff;
-      border-radius: 14px;
-      padding: 16px;
-      margin-bottom: 14px;
-    }
-
-    .profile-box p {
-      margin: 6px 0;
-      font-size: 14px;
-    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-outline { background: #fff; color: var(--text); border: 1px solid var(--border); }
+    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+    .tab { padding: 9px; border-radius: 10px; border: 1px solid var(--border); background: #fff; font-weight: 600; cursor: pointer; }
+    .tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .hidden { display: none; }
+    .msg { font-size: 13px; margin-top: 8px; color: var(--err); word-break: break-word; }
+    .msg.ok { color: var(--ok); }
+    .idea-item { border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-top: 10px; background: #f8fbff; }
+    .hash { font-family: monospace; font-size: 11px; color: var(--muted); word-break: break-all; }
   </style>
 </head>
 <body>
-  <main class="card">
-    <div id="authView">
+  <div class="wrap">
+    <section id="authCard" class="card">
       <h1>INNOVA LINK</h1>
-      <p class="subtitle">تسجيل الدخول عبر Firebase Authentication</p>
-
-      <div class="field">
-        <input id="emailInput" type="email" placeholder="البريد الإلكتروني" autocomplete="email" />
-      </div>
-      <div class="field">
-        <input id="passwordInput" type="password" placeholder="كلمة المرور (6 أحرف فأكثر)" autocomplete="current-password" />
-      </div>
-
-      <button id="loginBtn" class="btn-primary" type="button">دخول</button>
-      <button id="signupBtn" class="btn-secondary" type="button">إنشاء حساب جديد</button>
-      <button id="googleBtn" class="btn-outline" type="button">المتابعة عبر Google</button>
-
+      <p class="muted">تسجيل الدخول لبدء استخدام المنصة</p>
+      <input id="emailInput" type="email" placeholder="البريد الإلكتروني" />
+      <input id="passwordInput" type="password" placeholder="كلمة المرور (6 أحرف فأكثر)" />
+      <button id="loginBtn" class="btn-primary">دخول</button>
+      <button id="signupBtn" class="btn-outline">إنشاء حساب جديد</button>
+      <button id="googleBtn" class="btn-outline">المتابعة عبر Google</button>
       <div id="authMsg" class="msg"></div>
-    </div>
+    </section>
 
-    <div id="appView" class="hidden">
-      <h1>مرحباً بك في INNOVA LINK</h1>
-      <p class="subtitle">تم تسجيل الدخول بنجاح</p>
-
-      <div class="profile-box">
-        <p><strong>البريد:</strong> <span id="userEmail"></span></p>
-        <p><strong>المعرّف (UID):</strong> <span id="userUid"></span></p>
+    <section id="appCard" class="hidden">
+      <div class="card">
+        <h1>INNOVA LINK</h1>
+        <p class="muted" id="userSummary"></p>
+        <div class="tabs">
+          <button class="tab active" data-tab="profileTab">الملف الشخصي</button>
+          <button class="tab" data-tab="protectTab">حماية ابتكاري</button>
+          <button class="tab" data-tab="ideasTab">أفكاري</button>
+        </div>
+        <button id="logoutBtn" class="btn-outline">تسجيل الخروج</button>
       </div>
 
-      <button id="logoutBtn" class="btn-outline" type="button">تسجيل الخروج</button>
-      <div id="appMsg" class="msg ok"></div>
-    </div>
-  </main>
+      <div id="profileTab" class="card">
+        <h2>تعديل الملف الشخصي</h2>
+        <input id="nameInput" type="text" placeholder="الاسم الكامل" />
+        <input id="uniInput" type="text" placeholder="الجامعة / الكلية (مثال: جامعة عباس لغرور - خنشلة)" />
+        <textarea id="bioInput" placeholder="نبذة قصيرة عنك أو عن مشروعك"></textarea>
+        <button id="saveProfileBtn" class="btn-primary">حفظ الملف الشخصي</button>
+        <div id="profileMsg" class="msg"></div>
+      </div>
+
+      <div id="protectTab" class="card hidden">
+        <h2>حماية ابتكاري (SHA-256)</h2>
+        <p class="muted">وثّق فكرتك ببصمة رقمية وتاريخ حفظ في قاعدة البيانات</p>
+        <input id="ideaTitleInput" type="text" placeholder="عنوان الفكرة أو المشروع" />
+        <textarea id="ideaDescInput" placeholder="وصف مختصر للابتكار"></textarea>
+        <button id="saveIdeaBtn" class="btn-primary">توثيق وحفظ الفكرة</button>
+        <div id="ideaMsg" class="msg"></div>
+      </div>
+
+      <div id="ideasTab" class="card hidden">
+        <h2>الابتكارات الموثقة</h2>
+        <div id="ideasList"></div>
+      </div>
+    </section>
+  </div>
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
     import {
-      getAuth,
-      onAuthStateChanged,
-      signInWithEmailAndPassword,
-      createUserWithEmailAndPassword,
-      GoogleAuthProvider,
-      signInWithPopup,
-      signOut
+      getAuth, onAuthStateChanged, signInWithEmailAndPassword,
+      createUserWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, signOut
     } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
     import {
-      getFirestore,
-      doc,
-      setDoc,
-      serverTimestamp
+      getFirestore, doc, getDoc, setDoc, collection, addDoc, getDocs, query, where, serverTimestamp
     } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
     const firebaseConfig = {
@@ -204,89 +150,132 @@
     const db = getFirestore(app);
     const googleProvider = new GoogleAuthProvider();
 
-    const authView = document.getElementById("authView");
-    const appView = document.getElementById("appView");
-    const emailInput = document.getElementById("emailInput");
-    const passwordInput = document.getElementById("passwordInput");
+    let currentUser = null;
+
+    const authCard = document.getElementById("authCard");
+    const appCard = document.getElementById("appCard");
     const authMsg = document.getElementById("authMsg");
-    const appMsg = document.getElementById("appMsg");
-    const userEmail = document.getElementById("userEmail");
-    const userUid = document.getElementById("userUid");
+    const profileMsg = document.getElementById("profileMsg");
+    const ideaMsg = document.getElementById("ideaMsg");
 
-    function setError(el, text) {
-      el.className = "msg";
+    function showMsg(el, text, ok = false) {
+      el.className = ok ? "msg ok" : "msg";
       el.textContent = text;
     }
 
-    function setOk(el, text) {
-      el.className = "msg ok";
-      el.textContent = text;
+    async function sha256(text) {
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
     }
 
-    async function syncUserProfile(user) {
-      await setDoc(
-        doc(db, "users", user.uid),
-        {
-          email: user.email || "",
-          lastLoginAt: serverTimestamp()
-        },
-        { merge: true }
-      );
+    document.querySelectorAll(".tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        ["profileTab", "protectTab", "ideasTab"].forEach(id => {
+          document.getElementById(id).classList.toggle("hidden", id !== btn.dataset.tab);
+        });
+        if (btn.dataset.tab === "ideasTab" && currentUser) loadIdeas(currentUser.uid);
+      });
+    });
+
+    async function loadProfile(user) {
+      const ref = doc(db, "users", user.uid);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        const d = snap.data();
+        document.getElementById("nameInput").value = d.displayName || "";
+        document.getElementById("uniInput").value = d.university || "";
+        document.getElementById("bioInput").value = d.bio || "";
+      }
     }
 
-    document.getElementById("loginBtn").addEventListener("click", async () => {
-      setError(authMsg, "");
-      try {
-        const cred = await signInWithEmailAndPassword(
-          auth,
-          emailInput.value.trim(),
-          passwordInput.value
-        );
-        await syncUserProfile(cred.user);
-      } catch (err) {
-        setError(authMsg, `Firebase: Error (${err.code || err.message})`);
+    async function loadIdeas(uid) {
+      const list = document.getElementById("ideasList");
+      list.innerHTML = "<p class='muted'>جاري التحميل...</p>";
+      const q = query(collection(db, "innovations"), where("ownerUid", "==", uid));
+      const snap = await getDocs(q);
+      if (snap.empty) {
+        list.innerHTML = "<p class='muted'>لا توجد أفكار موثقة بعد.</p>";
+        return;
       }
-    });
+      list.innerHTML = "";
+      snap.forEach(docSnap => {
+        const item = docSnap.data();
+        const div = document.createElement("div");
+        div.className = "idea-item";
+        div.innerHTML = `<strong>${item.title || ""}</strong><p class="muted">${item.description || ""}</p><div class="hash">SHA-256: ${item.sha256 || ""}</div>`;
+        list.appendChild(div);
+      });
+    }
 
-    document.getElementById("signupBtn").addEventListener("click", async () => {
-      setError(authMsg, "");
+    document.getElementById("loginBtn").onclick = async () => {
+      showMsg(authMsg, "");
       try {
-        const cred = await createUserWithEmailAndPassword(
-          auth,
-          emailInput.value.trim(),
-          passwordInput.value
-        );
-        await syncUserProfile(cred.user);
-      } catch (err) {
-        setError(authMsg, `Firebase: Error (${err.code || err.message})`);
-      }
-    });
+        await signInWithEmailAndPassword(auth, emailInput.value.trim(), passwordInput.value);
+      } catch (e) { showMsg(authMsg, e.code || e.message); }
+    };
 
-    document.getElementById("googleBtn").addEventListener("click", async () => {
-      setError(authMsg, "");
+    document.getElementById("signupBtn").onclick = async () => {
+      showMsg(authMsg, "");
       try {
-        const cred = await signInWithPopup(auth, googleProvider);
-        await syncUserProfile(cred.user);
-      } catch (err) {
-        setError(authMsg, `Firebase: Error (${err.code || err.message})`);
-      }
-    });
+        await createUserWithEmailAndPassword(auth, emailInput.value.trim(), passwordInput.value);
+      } catch (e) { showMsg(authMsg, e.code || e.message); }
+    };
 
-    document.getElementById("logoutBtn").addEventListener("click", async () => {
-      await signOut(auth);
-      setOk(authMsg, "تم تسجيل الخروج.");
-    });
+    document.getElementById("googleBtn").onclick = async () => {
+      showMsg(authMsg, "");
+      try {
+        await signInWithPopup(auth, googleProvider);
+      } catch (e) { showMsg(authMsg, e.code || e.message); }
+    };
 
-    onAuthStateChanged(auth, (user) => {
+    document.getElementById("logoutBtn").onclick = () => signOut(auth);
+
+    document.getElementById("saveProfileBtn").onclick = async () => {
+      if (!currentUser) return;
+      try {
+        await setDoc(doc(db, "users", currentUser.uid), {
+          email: currentUser.email || "",
+          displayName: nameInput.value.trim(),
+          university: uniInput.value.trim(),
+          bio: bioInput.value.trim(),
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+        showMsg(profileMsg, "تم حفظ الملف الشخصي.", true);
+      } catch (e) { showMsg(profileMsg, e.code || e.message); }
+    };
+
+    document.getElementById("saveIdeaBtn").onclick = async () => {
+      if (!currentUser) return;
+      const title = ideaTitleInput.value.trim();
+      const description = ideaDescInput.value.trim();
+      if (!title || !description) return showMsg(ideaMsg, "اكتب العنوان والوصف أولاً.");
+      try {
+        const digest = await sha256(`${currentUser.uid}|${title}|${description}`);
+        await addDoc(collection(db, "innovations"), {
+          ownerUid: currentUser.uid,
+          title,
+          description,
+          sha256: digest,
+          createdAt: serverTimestamp()
+        });
+        ideaTitleInput.value = "";
+        ideaDescInput.value = "";
+        showMsg(ideaMsg, `تم التوثيق: ${digest.slice(0, 16)}...`, true);
+      } catch (e) { showMsg(ideaMsg, e.code || e.message); }
+    };
+
+    onAuthStateChanged(auth, async (user) => {
+      currentUser = user;
       if (user) {
-        userEmail.textContent = user.email || "حساب Google";
-        userUid.textContent = user.uid;
-        authView.classList.add("hidden");
-        appView.classList.remove("hidden");
-        setOk(appMsg, "الجلسة نشطة.");
+        authCard.classList.add("hidden");
+        appCard.classList.remove("hidden");
+        userSummary.textContent = `${user.email || "حساب Google"} — UID: ${user.uid}`;
+        await loadProfile(user);
       } else {
-        authView.classList.remove("hidden");
-        appView.classList.add("hidden");
+        authCard.classList.remove("hidden");
+        appCard.classList.add("hidden");
       }
     });
   </script>
