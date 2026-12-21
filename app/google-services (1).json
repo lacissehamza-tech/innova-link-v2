@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "517311503129",
+    "firebase_url": "https://innova-link-default-rtdb.europe-west1.firebasedatabase.app",
+    "project_id": "innova-link",
+    "storage_bucket": "innova-link.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:517311503129:android:5f26e4a1e8b78282d88388",
+        "android_client_info": {
+          "package_name": "com.innovalink.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "517311503129-nljj8gfsfusputvb1b47tv1g6a7883i2.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.innovalink.app",
+            "certificate_hash": "2399a670913a4f4a6e2dbc1f8f47b2186f7f715a"
+          }
+        },
+        {
+          "client_id": "517311503129-hcn2kvru84tqiga67jhr5g4pes95tk9v.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAbe4ukArDFH2ai6uau3acYv9VJaBZ-kDY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "517311503129-hcn2kvru84tqiga67jhr5g4pes95tk9v.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
