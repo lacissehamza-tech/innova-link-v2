@@ -9,12 +9,16 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.PersistentCacheSettings
+import com.google.firebase.firestore.firestoreSettings
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.storage.FirebaseStorage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.ConcurrentHashMap
 
 data class FirebaseHealthState(
     val isFirebaseReady: Boolean = false,
@@ -32,9 +36,6 @@ enum class StartupDestination {
     STANDALONE_LOCAL_HOME
 }
 
-/**
- * Pure, deterministic startup routing decision helper used by Compose shell and unit tests.
- */
 object StartupRouteResolver {
     fun resolvePostSplashDestination(
         isFirebaseReady: Boolean,
@@ -48,7 +49,6 @@ object StartupRouteResolver {
             return StartupDestination.STANDALONE_LOCAL_HOME
         }
         if (!isFirebaseReady) {
-            // Firebase unavailable on device -> enter standalone local mode cleanly instead of hanging.
             return StartupDestination.STANDALONE_LOCAL_HOME
         }
         if (!hasSignedInUser) {
@@ -89,8 +89,10 @@ object FirebaseBootstrap {
     private val _healthState = MutableStateFlow(FirebaseHealthState())
     val healthState: StateFlow<FirebaseHealthState> = _healthState.asStateFlow()
 
+    private val configuredDatabases = ConcurrentHashMap.newKeySet<String>()
+
     @Synchronized
-    fun initialize(context: Context, intent: Intent?): FirebaseHealthState {
+    fun initialize(context: Context, intent: Intent? = null): FirebaseHealthState {
         val appContext = context.applicationContext ?: context
         val startMs = System.currentTimeMillis()
         var firebaseReady = false
@@ -109,14 +111,14 @@ object FirebaseBootstrap {
 
             if (app != null) {
                 firebaseReady = true
-                logI("FirebaseApp ready (name=${app.name}, projectId=${app.options.projectId}).")
+                logI("FirebaseApp ready (name=${app.name}, projectId=${app.options.projectId})")
             } else {
-                lastError = "FirebaseApp.initializeApp returned null (check google-services config)."
+                lastError = "FirebaseApp.initializeApp returned null (check google-services.json)"
                 logW(lastError)
             }
         } catch (t: Throwable) {
             lastError = t.localizedMessage ?: t::class.java.simpleName
-            logE("FirebaseApp initialization failed — falling back to local standalone capability", t)
+            logE("FirebaseApp initialization failed - falling back to local standalone capability", t)
         }
 
         if (firebaseReady) {
@@ -140,6 +142,15 @@ object FirebaseBootstrap {
                 "appCheck=${state.appCheckConfigured}, auth=${state.authAvailable}, err=${state.errorMessage}"
         )
         return state
+    }
+
+    private fun configureAppCheckSafely(context: Context, intent: Intent?): Boolean {
+        return runCatching {
+            val clazz = Class.forName("com.example.core.security.AppCheckBootstrap")
+            val instance = clazz.kotlin.objectInstance
+            val method = clazz.getMethod("configure", Context::class.java, Intent::class.java)
+            method.invoke(instance, context, intent) as? Boolean ?: false
+        }.getOrDefault(false)
     }
 
     fun reportRuntimeFailure(reason: String, throwable: Throwable? = null) {
@@ -186,7 +197,22 @@ object FirebaseBootstrap {
     fun safeFirestore(databaseId: String): FirebaseFirestore? {
         if (databaseId.isBlank() || !isFirebaseAppInitialized()) return null
         return try {
-            FirebaseFirestore.getInstance(databaseId)
+            val db = FirebaseFirestore.getInstance(databaseId)
+            if (configuredDatabases.add(databaseId)) {
+                val settings = FirebaseFirestoreSettings.Builder()
+                    .setLocalCacheSettings(
+                        PersistentCacheSettings.newBuilder()
+                            .setSizeBytes(PersistentCacheSettings.CACHE_SIZE_UNLIMITED)
+                            .build()
+                    )
+                    .build()
+                runCatching {
+                    db.firestoreSettings = settings
+                }.onFailure { t ->
+                    logW("Failed applying Firestore settings for databaseId=$databaseId", t)
+                }
+            }
+            db
         } catch (t: Throwable) {
             logE("Failed to obtain FirebaseFirestore(databaseId=$databaseId)", t)
             null
@@ -198,7 +224,7 @@ object FirebaseBootstrap {
         return try {
             FirebaseStorage.getInstance()
         } catch (t: Throwable) {
-            logW("Failed to obtain FirebaseStorage", t)
+            logE("Failed to obtain FirebaseStorage", t)
             null
         }
     }
@@ -208,7 +234,7 @@ object FirebaseBootstrap {
         return try {
             FirebaseFunctions.getInstance()
         } catch (t: Throwable) {
-            logW("Failed to obtain FirebaseFunctions", t)
+            logE("Failed to obtain FirebaseFunctions", t)
             null
         }
     }
