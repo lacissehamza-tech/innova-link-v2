@@ -1,5 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">INNOVA LINK</string>
     <string name="default_notification_channel_id" translatable="false">innova_link_updates</string>
     <string name="default_notification_channel_name">INNOVA LINK Updates</string>
+    <string name="firestore_database_id" translatable="false">(default)</string>
 </resources>
