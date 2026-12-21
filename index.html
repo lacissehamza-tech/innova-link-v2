@@ -1,12 +1,158 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>INNOVA LINK</title>
-  </head>
-  <body style="font-family: system-ui, sans-serif; text-align: center; padding: 48px;">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>INNOVA LINK — تسجيل الدخول</title>
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --primary: #1d6fd8;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --err: #b91c1c;
+      --ok: #15803d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    .card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+    }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    p.sub { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
+    label { display: block; font-size: 13px; margin: 10px 0 4px; }
+    input {
+      width: 100%;
+      padding: 11px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 15px;
+    }
+    button {
+      width: 100%;
+      margin-top: 14px;
+      padding: 12px;
+      border: 0;
+      border-radius: 10px;
+      background: var(--primary);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .secondary { background: #334155; margin-top: 8px; }
+    #msg { margin-top: 12px; font-size: 13px; min-height: 18px; }
+    .err { color: var(--err); }
+    .ok { color: var(--ok); }
+    #userBox { display: none; margin-top: 14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
     <h1>INNOVA LINK</h1>
-    <p>تمت إضافة نقطة الدخول بنجاح.</p>
-  </body>
+    <p class="sub">تسجيل الدخول عبر Firebase Authentication</p>
+
+    <form id="authForm">
+      <label for="email">البريد الإلكتروني</label>
+      <input id="email" type="email" required autocomplete="email" />
+
+      <label for="password">كلمة المرور</label>
+      <input id="password" type="password" required minlength="6" autocomplete="current-password" />
+
+      <button type="submit">دخول</button>
+      <button type="button" id="signupBtn" class="secondary">إنشاء حساب جديد</button>
+    </form>
+
+    <div id="userBox">
+      <p id="userInfo"></p>
+      <button type="button" id="logoutBtn" class="secondary">تسجيل الخروج</button>
+    </div>
+
+    <div id="msg"></div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import {
+      getAuth,
+      signInWithEmailAndPassword,
+      createUserWithEmailAndPassword,
+      signOut,
+      onAuthStateChanged
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+
+    const firebaseConfig = {
+      apiKey: "PUT_YOUR_API_KEY",
+      authDomain: "innova-link.firebaseapp.com",
+      projectId: "innova-link",
+      appId: "PUT_YOUR_APP_ID"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+
+    const form = document.getElementById("authForm");
+    const signupBtn = document.getElementById("signupBtn");
+    const logoutBtn = document.getElementById("logoutBtn");
+    const userBox = document.getElementById("userBox");
+    const userInfo = document.getElementById("userInfo");
+    const msg = document.getElementById("msg");
+
+    const setMsg = (text, isErr = false) => {
+      msg.textContent = text;
+      msg.className = isErr ? "err" : "ok";
+    };
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setMsg("");
+      try {
+        await signInWithEmailAndPassword(auth, form.email.value.trim(), form.password.value);
+      } catch (err) {
+        setMsg(err.message, true);
+      }
+    });
+
+    signupBtn.addEventListener("click", async () => {
+      setMsg("");
+      try {
+        await createUserWithEmailAndPassword(auth, form.email.value.trim(), form.password.value);
+      } catch (err) {
+        setMsg(err.message, true);
+      }
+    });
+
+    logoutBtn.addEventListener("click", async () => {
+      setMsg("");
+      await signOut(auth);
+    });
+
+    onAuthStateChanged(auth, (user) => {
+      if (user) {
+        form.style.display = "none";
+        userBox.style.display = "block";
+        userInfo.textContent = "تم الدخول باسم: " + (user.email || user.uid);
+      } else {
+        userBox.style.display = "none";
+        form.style.display = "block";
+      }
+    });
+  </script>
+</body>
 </html>
