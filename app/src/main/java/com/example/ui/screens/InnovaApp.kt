@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import android.util.Log
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -89,13 +91,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import android.net.Uri
-import android.util.Log
-import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.example.R
 import com.example.core.i18n.AppStrings
@@ -766,82 +766,82 @@ private fun AuthenticatedInnovaShell(
                                     if (isDark) InnovaGradients.GlassBorderDark else InnovaGradients.GlassBorderLight
                                 )
                             ) {
-                            NavigationBar(
-                                containerColor = Color.Transparent,
-                                windowInsets = WindowInsets(0, 0, 0, 0),
-                                tonalElevation = 0.dp
-                            ) {
-                                mainDestinations.forEach { dest ->
-                                    val selected = currentRoute == dest.route
-                                    val iconScale by animateFloatAsState(
-                                        targetValue = if (selected) 1.18f else 1f,
-                                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                                        label = "nav_icon_scale"
-                                    )
-                                    val isPublish = dest.route == Routes.PUBLISH
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { navigateToTab(dest.route) },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = if (isPublish) Color.White else CyanAccent,
-                                            selectedTextColor = if (isDark) Color.White else ElectricBlue,
-                                            indicatorColor = ElectricBlue.copy(alpha = if (isPublish) 0.85f else 0.18f),
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        ),
-                                        icon = {
-                                            if (dest.route == Routes.MESSAGES && activeConversationsCount > 0 && !selected) {
-                                                BadgedBox(
-                                                    badge = {
-                                                        Badge(containerColor = CyanAccent) {
-                                                            Text(activeConversationsCount.toString())
+                                NavigationBar(
+                                    containerColor = Color.Transparent,
+                                    windowInsets = WindowInsets(0, 0, 0, 0),
+                                    tonalElevation = 0.dp
+                                ) {
+                                    mainDestinations.forEach { dest ->
+                                        val selected = currentRoute == dest.route
+                                        val iconScale by animateFloatAsState(
+                                            targetValue = if (selected) 1.18f else 1f,
+                                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                                            label = "nav_icon_scale"
+                                        )
+                                        val isPublish = dest.route == Routes.PUBLISH
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { navigateToTab(dest.route) },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = if (isPublish) Color.White else CyanAccent,
+                                                selectedTextColor = if (isDark) Color.White else ElectricBlue,
+                                                indicatorColor = ElectricBlue.copy(alpha = if (isPublish) 0.85f else 0.18f),
+                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                            ),
+                                            icon = {
+                                                if (dest.route == Routes.MESSAGES && activeConversationsCount > 0 && !selected) {
+                                                    BadgedBox(
+                                                        badge = {
+                                                            Badge(containerColor = CyanAccent) {
+                                                                Text(activeConversationsCount.toString())
+                                                            }
                                                         }
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = dest.unselectedIcon,
+                                                            contentDescription = dest.label(strings),
+                                                            modifier = Modifier.scale(iconScale)
+                                                        )
                                                     }
-                                                ) {
+                                                } else if (isPublish && selected) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(32.dp)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(InnovaGradients.PrimaryVivid),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = dest.selectedIcon,
+                                                            contentDescription = dest.label(strings),
+                                                            tint = Color.White,
+                                                            modifier = Modifier.scale(iconScale)
+                                                        )
+                                                    }
+                                                } else {
                                                     Icon(
-                                                        imageVector = dest.unselectedIcon,
+                                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
                                                         contentDescription = dest.label(strings),
                                                         modifier = Modifier.scale(iconScale)
                                                     )
                                                 }
-                                            } else if (isPublish && selected) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(32.dp)
-                                                        .clip(RoundedCornerShape(10.dp))
-                                                        .background(InnovaGradients.PrimaryVivid),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = dest.selectedIcon,
-                                                        contentDescription = dest.label(strings),
-                                                        tint = Color.White,
-                                                        modifier = Modifier.scale(iconScale)
-                                                    )
-                                                }
-                                            } else {
-                                                Icon(
-                                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                    contentDescription = dest.label(strings),
-                                                    modifier = Modifier.scale(iconScale)
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = dest.label(strings),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                                 )
-                                            }
-                                        },
-                                        label = {
-                                            Text(
-                                                text = dest.label(strings),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                            )
-                                        },
-                                        modifier = Modifier.testTag(dest.testTag)
-                                    )
+                                            },
+                                            modifier = Modifier.testTag(dest.testTag)
+                                        )
+                                    }
                                 }
                             }
-                        }
 
                             SignatureHubButton(
                                 colorIndex = preferences.hubColorIndex,
