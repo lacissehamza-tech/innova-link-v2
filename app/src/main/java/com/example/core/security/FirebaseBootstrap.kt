@@ -36,7 +36,7 @@ enum class StartupDestination {
     STANDALONE_LOCAL_HOME
 }
 
-object StartupRouteResolver {
+object StartupRouterResolver {
     fun resolvePostSplashDestination(
         isFirebaseReady: Boolean,
         hasSignedInUser: Boolean,
@@ -64,8 +64,8 @@ object StartupRouteResolver {
 
 /**
  * Safe Firebase bootstrapper and lazy accessor layer.
- * Ensures missing Google Play Services, invalid Firebase configuration, or offline startup
- * never throws uncaught exceptions on the main thread or freezes the Android 14 splash screen.
+ * Ensures missing Google Play Services, invalid Firebase configuration, or offline state
+ * never throws uncaught exceptions on the main thread or freezes the Android 14 splash.
  */
 object FirebaseBootstrap {
     private const val TAG = "FirebaseBootstrap"
@@ -118,7 +118,7 @@ object FirebaseBootstrap {
             }
         } catch (t: Throwable) {
             lastError = t.localizedMessage ?: t::class.java.simpleName
-            logE("FirebaseApp initialization failed - falling back to local standalone capability", t)
+            logE("FirebaseApp initialization failed - falling back to local standalone", t)
         }
 
         if (firebaseReady) {
@@ -194,11 +194,16 @@ object FirebaseBootstrap {
         }
     }
 
-    fun safeFirestore(databaseId: String): FirebaseFirestore? {
-        if (databaseId.isBlank() || !isFirebaseAppInitialized()) return null
+    fun safeFirestore(databaseId: String = "(default)"): FirebaseFirestore? {
+        if (!isFirebaseAppInitialized()) return null
+        val normalizedId = databaseId.trim().ifEmpty { "(default)" }
         return try {
-            val db = FirebaseFirestore.getInstance(databaseId)
-            if (configuredDatabases.add(databaseId)) {
+            val db = if (normalizedId == "(default)") {
+                FirebaseFirestore.getInstance()
+            } else {
+                FirebaseFirestore.getInstance(normalizedId)
+            }
+            if (configuredDatabases.add(normalizedId)) {
                 val settings = FirebaseFirestoreSettings.Builder()
                     .setLocalCacheSettings(
                         PersistentCacheSettings.newBuilder()
@@ -209,12 +214,13 @@ object FirebaseBootstrap {
                 runCatching {
                     db.firestoreSettings = settings
                 }.onFailure { t ->
-                    logW("Failed applying Firestore settings for databaseId=$databaseId", t)
+                    logW("Failed applying Firestore settings for databaseId=$normalizedId", t)
                 }
             }
+            logI("Using Firestore databaseId=$normalizedId")
             db
         } catch (t: Throwable) {
-            logE("Failed to obtain FirebaseFirestore(databaseId=$databaseId)", t)
+            logE("Failed to obtain FirebaseFirestore(databaseId=$normalizedId)", t)
             null
         }
     }
