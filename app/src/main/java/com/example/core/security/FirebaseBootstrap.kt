@@ -62,6 +62,8 @@ object StartupRouterResolver {
     }
 }
 
+typealias StartupRouteResolver = StartupRouterResolver
+
 /**
  * Safe Firebase bootstrapper and lazy accessor layer.
  * Ensures missing Google Play Services, invalid Firebase configuration, or offline state
