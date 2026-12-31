@@ -401,6 +401,22 @@ data class CollaborationApplicant(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+enum class PartnershipStatus {
+    LISTED, IN_DISCUSSION, OFFICIAL_PARTNER;
+    companion object {
+        fun safeValueOf(raw: String?): PartnershipStatus =
+            entries.firstOrNull { it.name == raw } ?: LISTED
+    }
+}
+
+enum class MentorshipStatus {
+    PENDING, UNDER_REVIEW, ACCEPTED, DECLINED;
+    companion object {
+        fun safeValueOf(raw: String?): MentorshipStatus =
+            entries.firstOrNull { it.name == raw } ?: PENDING
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class Institution(
@@ -415,9 +431,35 @@ data class Institution(
     val description: String = "",
     val announcement: String = "",
     val opportunities: List<String> = emptyList(),
+    val partnershipStatus: String = PartnershipStatus.LISTED.name,
+    val incubatorName: String = "",
+    val incubatorProgram: String = "",
+    val supportedDomains: List<String> = emptyList(),
+    val mentorshipAvailable: Boolean = false,
+    val contactEmail: String = "",
     val verified: Boolean = false,
     val publicListing: Boolean = true,
     val followerUids: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class MentorshipRequest(
+    @DocumentId val id: String = "",
+    val institutionId: String = "",
+    val institutionName: String = "",
+    val requesterUid: String = "",
+    val requesterName: String = "",
+    val requesterUniversity: String = "",
+    val requesterSpecialization: String = "",
+    val projectTitle: String = "",
+    val domain: String = "",
+    val summary: String = "",
+    val status: String = MentorshipStatus.PENDING.name,
+    val reviewerNotes: String = "",
+    val reviewedBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -516,6 +558,40 @@ data class NotificationDeepLink(
     val callId: String? = null,
     val targetId: String? = null,
     val eventTimeMillis: Long = System.currentTimeMillis()
+)
+
+enum class ReportTargetType {
+    POST, PROFILE, MESSAGE, VAULT, COMMENT;
+
+    companion object {
+        fun safeValueOf(raw: String?): ReportTargetType =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: POST
+    }
+}
+
+enum class ReportReason {
+    SPAM, HARASSMENT, INAPPROPRIATE, MISINFORMATION, IP_INFRINGEMENT, OTHER;
+
+    companion object {
+        fun safeValueOf(raw: String?): ReportReason =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: OTHER
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ContentReport(
+    @DocumentId val id: String = "",
+    val reporterUid: String = "",
+    val targetType: String = ReportTargetType.POST.name,
+    val targetId: String = "",
+    val targetOwnerUid: String = "",
+    val reason: String = ReportReason.OTHER.name,
+    val details: String = "",
+    val status: String = "PENDING",
+    val reviewedBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
 sealed interface UiState<out T> {

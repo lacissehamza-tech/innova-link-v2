@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="purple_200">#FF9A8CFF</color>
+    <color name="purple_500">#FF0B4DB8</color>
+    <color name="purple_700">#FF07317B</color>
+    <color name="teal_200">#FF2DD4BF</color>
+    <color name="teal_700">#FF0D9488</color>
+    <color name="black">#FF0C1B33</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="innova_splash_bg">#FFF2F7FF</color>
+    <color name="innova_calm_blue">#FF0B4DB8</color>
+    <color name="innova_calm_blue_dark">#FF07162B</color>
+    <color name="innova_emerald">#FF14B8A6</color>
+    <color name="innova_crystal_blue">#FF0EA5E9</color>
+</resources>

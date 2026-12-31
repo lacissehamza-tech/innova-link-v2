@@ -8,7 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,13 +56,12 @@ import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -208,7 +207,6 @@ fun ProfileHeroHeaderCard(
                     onClick = onChangeCoverClick,
                     shape = RoundedCornerShape(50),
                     color = Color.Black.copy(alpha = 0.52f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(10.dp)
@@ -529,11 +527,12 @@ fun ProfileAboutCards(
             }
             if (verStatus == "UNVERIFIED" || verStatus == "REJECTED") {
                 Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
+                TextField(
                     value = verificationDocLabel,
                     onValueChange = onVerificationDocLabelChange,
                     label = { Text(strings.profileVerificationDocHint) },
                     singleLine = true,
+                    colors = com.example.ui.theme.innovaFloatingFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -609,7 +608,7 @@ fun TimelineCard(
                         Text(entry.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (idx < entries.lastIndex) HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                if (idx < entries.lastIndex) Spacer(modifier = Modifier.height(10.dp))
             }
         }
     }
@@ -746,6 +745,63 @@ fun ProfileVaultCards(
                     Text(if (showAllVaultSubmissions) strings.vaultShowLessButton else "${strings.vaultShowAllButton} (${itemsToDisplay.size})")
                 }
             }
+            if (localReceipts.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val ownerId = localReceipts.first().ownerId
+                            val result = com.example.core.security.ReceiptBackupManager.exportBackupToCacheFile(
+                                context = context,
+                                ownerId = ownerId,
+                                receipts = localReceipts
+                            )
+                            result.onSuccess { uri ->
+                                com.example.core.security.ReceiptBackupManager.shareBackupJson(
+                                    context = context,
+                                    uri = uri,
+                                    title = "INNOVA LINK Vault Backup (SHA-256)"
+                                )
+                            }.onFailure { err ->
+                                onNotifySnackbar(err.localizedMessage ?: strings.noBrowserError)
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("export_receipts_json_button")
+                    ) {
+                        Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("JSON Backup", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val ownerId = localReceipts.first().ownerId
+                            val signed = com.example.core.security.ReceiptBackupManager.buildSignedBackupJson(
+                                ownerId = ownerId,
+                                receipts = localReceipts
+                            )
+                            val check = com.example.core.security.ReceiptBackupManager.verifyBackupJson(signed, ownerId)
+                            val msg = if (check.isValid) {
+                                "SHA-256 OK (${check.receipts.size})"
+                            } else {
+                                "Verify error: ${check.errorCode ?: "INVALID"}"
+                            }
+                            onNotifySnackbar(msg)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("verify_receipts_sha256_button")
+                    ) {
+                        Icon(Icons.Filled.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("SHA-256", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
         }
     }
 }
@@ -824,7 +880,7 @@ fun ProfileSettingsCards(
                 }
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             Text(extStrings.privacyGranularTitle, style = MaterialTheme.typography.labelLarge, color = CyanAccent, fontWeight = FontWeight.Bold)
             SettingSwitchRow(strings.profilePrivacyPublic, publicProfile, onCheckedChange = onPrivacyPublicChanged)
             SettingSwitchRow(strings.profilePrivacyMessages, allowMessages, onCheckedChange = onPrivacyMessagesChanged)
@@ -904,7 +960,7 @@ fun ProfileSettingsCards(
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(strings.profileBackupSyncBody, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     NeonIconContainer(icon = Icons.Filled.WorkspacePremium, accent = tierColor, contentDescription = null)
@@ -963,9 +1019,8 @@ fun ProfileSettingsCards(
         }
 
         if (!isGuestMode) {
-            OutlinedButton(
+            TextButton(
                 onClick = onOpenDeleteDialog,
-                border = BorderStroke(1.dp, RoseError.copy(alpha = 0.65f)),
                 modifier = Modifier.fillMaxWidth().height(50.dp).testTag("profile_delete_account_button")
             ) {
                 Icon(Icons.Filled.DeleteForever, contentDescription = null, tint = RoseError)
@@ -1061,11 +1116,12 @@ private fun AdminReviewQueueCard(
                 if (pendingList.isEmpty()) {
                     Text(strings.adminVerificationEmpty, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    OutlinedTextField(
+                    TextField(
                         value = adminReviewNotes,
                         onValueChange = onAdminReviewNotesChange,
                         label = { Text(strings.adminReviewNotesHint) },
                         singleLine = true,
+                        colors = com.example.ui.theme.innovaFloatingFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -1084,7 +1140,7 @@ private fun AdminReviewQueueCard(
                                     Text(strings.openAttachmentText)
                                 }
                             }
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = { onReviewVerification(req, true) },
@@ -1109,7 +1165,7 @@ private fun AdminReviewQueueCard(
                 }
             }
         }
-        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+        Spacer(modifier = Modifier.height(14.dp))
         Text(strings.adminSubscriptionQueueTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(6.dp))
         if (pendingSubscriptions.isEmpty()) {

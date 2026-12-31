@@ -27,14 +27,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -148,20 +147,22 @@ fun ProfileEditBottomSheet(
             }
 
             item {
-                OutlinedTextField(
+                TextField(
                     value = displayName,
                     onValueChange = onDisplayNameChange,
                     label = { Text(extStrings.fullNameLabel) },
                     singleLine = true,
+                    colors = com.example.ui.theme.innovaFloatingFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
+                TextField(
                     value = username,
                     onValueChange = onUsernameChange,
                     label = { Text(extStrings.usernameLabel) },
                     placeholder = { Text(extStrings.usernameHint) },
                     singleLine = true,
+                    colors = com.example.ui.theme.innovaFloatingFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 val (uLabel, uColor) = when (usernameCheckState) {
@@ -190,35 +191,39 @@ fun ProfileEditBottomSheet(
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
+                TextField(
                     value = university,
                     onValueChange = onUniversityChange,
                     label = { Text(strings.authUniversityLabel) },
                     singleLine = true,
+                    colors = com.example.ui.theme.innovaFloatingFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
+                TextField(
                     value = specialization,
                     onValueChange = onSpecializationChange,
                     label = { Text(strings.authSpecializationLabel) },
                     singleLine = true,
+                    colors = com.example.ui.theme.innovaFloatingFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    TextField(
                         value = city,
                         onValueChange = onCityChange,
                         label = { Text(extStrings.cityLabel) },
                         singleLine = true,
+                        colors = com.example.ui.theme.innovaFloatingFieldColors(),
                         modifier = Modifier.weight(1f)
                     )
-                    OutlinedTextField(
+                    TextField(
                         value = country,
                         onValueChange = onCountryChange,
                         label = { Text(extStrings.countryLabel) },
                         singleLine = true,
+                        colors = com.example.ui.theme.innovaFloatingFieldColors(),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -257,27 +262,30 @@ fun ProfileEditBottomSheet(
             }
 
             item {
-                OutlinedTextField(
+                TextField(
                     value = bio,
                     onValueChange = onBioChange,
                     label = { Text(strings.profileBioLabel) },
                     minLines = 2,
+                    colors = com.example.ui.theme.innovaFloatingFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
+                TextField(
                     value = skillsRaw,
                     onValueChange = onSkillsRawChange,
                     label = { Text(strings.profileSkillsLabel) },
                     singleLine = true,
+                    colors = com.example.ui.theme.innovaFloatingFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
+                TextField(
                     value = interestsRaw,
                     onValueChange = onInterestsRawChange,
                     label = { Text(strings.profileInterestsLabel) },
                     singleLine = true,
+                    colors = com.example.ui.theme.innovaFloatingFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -310,11 +318,12 @@ fun ProfileEditBottomSheet(
                     "orcid" to extStrings.linkOrcidLabel,
                     "website" to extStrings.linkWebsiteLabel
                 ).forEach { (key, label) ->
-                    OutlinedTextField(
+                    TextField(
                         value = externalLinks[key].orEmpty(),
                         onValueChange = { v -> onExternalLinksChange(externalLinks + (key to v)) },
                         label = { Text(label) },
                         singleLine = true,
+                        colors = com.example.ui.theme.innovaFloatingFieldColors(),
                         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
                     )
                 }
@@ -399,19 +408,19 @@ private fun AddProfileEntryDialog(
         title = { Text(extStrings.addEntryButton, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(extStrings.entryTitleLabel) }, singleLine = true)
-                OutlinedTextField(value = org, onValueChange = { org = it }, label = { Text(extStrings.entryOrgLabel) }, singleLine = true)
+                TextField(value = title, onValueChange = { title = it }, label = { Text(extStrings.entryTitleLabel) }, singleLine = true, colors = com.example.ui.theme.innovaFloatingFieldColors())
+                TextField(value = org, onValueChange = { org = it }, label = { Text(extStrings.entryOrgLabel) }, singleLine = true, colors = com.example.ui.theme.innovaFloatingFieldColors())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = startYear, onValueChange = { startYear = it }, label = { Text(extStrings.entryStartYearLabel) }, singleLine = true, modifier = Modifier.weight(1f))
+                    TextField(value = startYear, onValueChange = { startYear = it }, label = { Text(extStrings.entryStartYearLabel) }, singleLine = true, colors = com.example.ui.theme.innovaFloatingFieldColors(), modifier = Modifier.weight(1f))
                     if (!isCurrent) {
-                        OutlinedTextField(value = endYear, onValueChange = { endYear = it }, label = { Text(extStrings.entryEndYearLabel) }, singleLine = true, modifier = Modifier.weight(1f))
+                        TextField(value = endYear, onValueChange = { endYear = it }, label = { Text(extStrings.entryEndYearLabel) }, singleLine = true, colors = com.example.ui.theme.innovaFloatingFieldColors(), modifier = Modifier.weight(1f))
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = isCurrent, onCheckedChange = { isCurrent = it })
                     Text(extStrings.entryCurrentLabel, style = MaterialTheme.typography.bodySmall)
                 }
-                OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text(extStrings.entryDescLabel) }, minLines = 2)
+                TextField(value = desc, onValueChange = { desc = it }, label = { Text(extStrings.entryDescLabel) }, minLines = 2, colors = com.example.ui.theme.innovaFloatingFieldColors())
             }
         },
         confirmButton = {
@@ -461,6 +470,8 @@ fun AccountSecuritySheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
@@ -487,7 +498,7 @@ fun AccountSecuritySheet(
                         else -> OutlinedButton(onClick = { onLinkGoogle {} }) { Text(extStrings.linkGoogleButton) }
                     }
                 }
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Email, contentDescription = null, tint = CyanAccent)
@@ -508,7 +519,7 @@ fun AccountSecuritySheet(
                 }
                 if (showLinkEmailForm && !linkedProviders.hasPassword) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
+                    TextField(
                         value = linkEmail,
                         onValueChange = { linkEmail = it },
                         label = { Text(authStrings.emailLabel) },
@@ -517,15 +528,17 @@ fun AccountSecuritySheet(
                             { Text(authStrings.errorInvalidEmail) }
                         } else null,
                         singleLine = true,
+                        colors = com.example.ui.theme.innovaFloatingFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
+                    TextField(
                         value = linkPassword,
                         onValueChange = { linkPassword = it },
                         label = { Text(extStrings.newPasswordLabel) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
+                        colors = com.example.ui.theme.innovaFloatingFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -552,21 +565,23 @@ fun AccountSecuritySheet(
                         Text(extStrings.changePasswordButton, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
+                    TextField(
                         value = currentPassword,
                         onValueChange = { currentPassword = it },
                         label = { Text(extStrings.currentPasswordLabel) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
+                        colors = com.example.ui.theme.innovaFloatingFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
+                    TextField(
                         value = newPassword,
                         onValueChange = { newPassword = it },
                         label = { Text(extStrings.newPasswordLabel) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
+                        colors = com.example.ui.theme.innovaFloatingFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -611,12 +626,13 @@ fun ReauthRequiredDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(extStrings.reauthDialogSubtitle, style = MaterialTheme.typography.bodySmall)
                 if (hasPasswordProvider) {
-                    OutlinedTextField(
+                    TextField(
                         value = password,
                         onValueChange = { password = it },
                         label = { Text(extStrings.reauthWithPasswordHint) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
+                        colors = com.example.ui.theme.innovaFloatingFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -651,7 +667,7 @@ fun BlockedMutedUsersSheet(
     strings: AppStrings,
     extStrings: ProfileExtendedStrings
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface, scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f), sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             contentPadding = PaddingValues(bottom = 28.dp),
@@ -709,11 +725,12 @@ fun VaultVerifyDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
+                TextField(
                     value = query,
                     onValueChange = { query = it },
                     label = { Text(extStrings.vaultVerifyHint) },
                     singleLine = true,
+                    colors = com.example.ui.theme.innovaFloatingFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (searched) {

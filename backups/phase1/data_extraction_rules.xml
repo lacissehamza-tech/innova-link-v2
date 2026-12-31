@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="database" path="innova_link_local.db" />
+        <exclude domain="sharedpref" path="com.google.firebase.appcheck.debug.store." />
+        <exclude domain="file" path="certificates/" />
+        <exclude domain="file" path="receipt_backups/" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="innova_link_local.db" />
+        <exclude domain="sharedpref" path="com.google.firebase.appcheck.debug.store." />
+    </device-transfer>
+</data-extraction-rules>

@@ -27,7 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -187,12 +187,13 @@ fun AiAssistantSheet(
                     Spacer(modifier = Modifier.height(10.dp))
                 }
 
-                OutlinedTextField(
+                TextField(
                     value = promptText,
                     onValueChange = { promptText = it },
                     label = { Text(strings.aiPromptHint) },
                     minLines = 3,
                     maxLines = 6,
+                    colors = com.example.ui.theme.innovaFloatingFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("ai_prompt_input")

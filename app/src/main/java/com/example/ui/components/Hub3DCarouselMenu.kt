@@ -19,7 +19,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -850,23 +849,10 @@ fun Hub3DCarouselOverlay(
                             .testTag("hub_carousel_card_${entry.destination.name.lowercase()}"),
                         shape = RoundedCornerShape(30.dp),
                         color = if (isDark) {
-                            DarkSurface.copy(alpha = 0.96f)
+                            com.example.ui.theme.DeepNavy.copy(alpha = if (isCenter) 0.88f else 0.56f)
                         } else {
-                            LightSurface.copy(alpha = 0.98f)
-                        },
-                        border = BorderStroke(
-                            width = if (isCenter) 2.2.dp else 1.dp,
-                            brush = if (isCenter) {
-                                Brush.linearGradient(listOf(activeAccent, accentCompanion))
-                            } else {
-                                Brush.linearGradient(
-                                    listOf(
-                                        cardAccentColor.copy(alpha = 0.30f),
-                                        cardAccentColor.copy(alpha = 0.14f)
-                                    )
-                                )
-                            }
-                        )
+                            LightSurface.copy(alpha = 0.94f)
+                        }
                     ) {
                         Box(
                             modifier = Modifier
@@ -955,14 +941,10 @@ fun Hub3DCarouselOverlay(
                         .padding(horizontal = 24.dp),
                     shape = RoundedCornerShape(26.dp),
                     color = if (isDark) {
-                        DarkSurface.copy(alpha = 0.96f)
+                        Color.Transparent
                     } else {
-                        LightSurface.copy(alpha = 0.98f)
-                    },
-                    border = BorderStroke(
-                        width = 1.5.dp,
-                        color = activeAccent.copy(alpha = 0.55f)
-                    )
+                        LightSurface.copy(alpha = 0.90f)
+                    }
                 ) {
                     Column(
                         modifier = Modifier

@@ -3,84 +3,132 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-// Official INNOVA LINK Brand Palette (Emerald Green, Crystal Blue, Sleek Black & White)
-val EmeraldBrand = Color(0xFF00A84F)
-val EmeraldBrandLight = Color(0xFF22D37A)
-val EmeraldBrandDeep = Color(0xFF007A38)
-val CrystalBlue = Color(0xFF006EE6)
-val BrandBlack = Color(0xFF0B1117)
+// Official INNOVA LINK Final Cosmic Identity:
+// Space Black + Deep Navy + Neon Cyan + Electric Blue + Luminous Orange + Glass White + subtle Violet
+val SpaceBlack = Color(0xFF030610)
+val DeepNavy = Color(0xFF060E20)
+val DeepNavyMid = Color(0xFF0B1833)
+val DeepNavyGlow = Color(0xFF10244A)
+val ElectricBluePrimary = Color(0xFF2979FF)
+val ElectricBlueDeep = Color(0xFF0D47C9)
+val NeonCyan = Color(0xFF00E5FF)
+val NeonCyanSoft = Color(0xFF69F0FF)
+val LuminousOrange = Color(0xFFFF7A2F)
+val LuminousOrangeSoft = Color(0xFFFFA56B)
+val SubtleViolet = Color(0xFF8A6BFF)
+val GlassWhite = Color(0xFFF5F9FF)
+val GlassWhiteMuted = Color(0xFF9EB6D6)
 
-// Semantic Brand Accents (aligned across existing UI callers)
-val ElectricBlue = CrystalBlue
-val DeepViolet = Color(0xFF009B5A) // Harmonized Emerald-Teal bridge
-val CyanAccent = Color(0xFF0FBED8)
+// Semantic tokens used across existing screens (mapped seamlessly to Cosmic Identity)
+val DeepBluePrimary = ElectricBluePrimary
+val DeepBlueDark = ElectricBlueDeep
+val SkyCyan = NeonCyan
+val SkyCyanLight = NeonCyanSoft
+val TurquoiseAccent = NeonCyan
+val TurquoiseLight = NeonCyanSoft
+val VioletAccent = SubtleViolet
+val VioletLight = Color(0xFFA992FF)
 
-val ElectricBlueLight = Color(0xFF3898FF)
-val ElectricBlueDeep = Color(0xFF004BB5)
-val DeepVioletLight = EmeraldBrandLight
-val CyanSoft = Color(0xFF7CEBF7)
+val CalmBlue = ElectricBluePrimary
+val CalmBlueDeep = ElectricBlueDeep
+val CalmBlueLight = NeonCyanSoft
+val CalmBlueSoft = Color(0xFF0F264A)
+val BrandBlack = GlassWhite
+val CalmTextSecondary = GlassWhiteMuted
 
-// Dark Surfaces (Sleek Obsidian Tech Glass)
-val DarkBackground = Color(0xFF050D12)
-val DarkSurface = Color(0xFF0A161E)
-val DarkSurfaceVariant = Color(0xFF11222D)
-val DarkSurfaceElevated = Color(0xFF172E3C)
-val DarkOutline = Color(0xFF224052)
+val CrystalBlue = NeonCyan
+val ElectricBlue = ElectricBluePrimary
+val ElectricBlueLight = NeonCyanSoft
+val EmeraldBrand = NeonCyan
+val EmeraldBrandLight = NeonCyanSoft
+val EmeraldBrandDeep = ElectricBlueDeep
+val DeepViolet = SubtleViolet
+val DeepVioletLight = Color(0xFFA992FF)
+val CyanAccent = NeonCyan
+val CyanSoft = Color(0xFF082D3B)
 
-// Light Surfaces (Crisp Pure White & Cool Mint-Ice Glass)
-val LightBackground = Color(0xFFF6FBF9)
+// Light mode primary surfaces (crisp white with calm blue undertones & subtle frosted tint)
+val LightBackground = Color(0xFFF7FAFF)
 val LightSurface = Color(0xFFFFFFFF)
-val LightSurfaceVariant = Color(0xFFEAF5F1)
-val LightOutline = Color(0xFFC8E2D7)
+val LightSurfaceVariant = Color(0xFFECF3FC)
+val LightOutline = Color(0xFFD3E1F5)
+
+// Primary Dark Cosmic Surfaces (continuous seamless space black / deep navy)
+val DarkBackground = SpaceBlack
+val DarkSurface = DeepNavy
+val DarkSurfaceVariant = DeepNavyMid
+val DarkSurfaceElevated = DeepNavyGlow
+val DarkOutline = Color.Transparent
 
 // Semantic Status Colors
-val EmeraldSuccess = Color(0xFF10B981)
-val AmberWarning = Color(0xFFF59E0B)
-val RoseError = Color(0xFFEF4444)
+val EmeraldSuccess = Color(0xFF2EF2B8)
+val AmberWarning = LuminousOrange
+val RoseError = Color(0xFFFF5C72)
+
+fun parseHexColorOrDefault(hex: String?, fallback: Color): Color {
+    if (hex.isNullOrBlank()) return fallback
+    return runCatching {
+        val cleaned = hex.trim().removePrefix("#")
+        if (cleaned.length == 6) {
+            Color((0xFF000000L or cleaned.toLong(16)).toInt())
+        } else fallback
+    }.getOrDefault(fallback)
+}
 
 object InnovaGradients {
     val Primary = Brush.linearGradient(
-        colors = listOf(EmeraldBrand, CyanAccent, ElectricBlue)
+        colors = listOf(ElectricBluePrimary, NeonCyan)
     )
     val PrimaryVivid = Brush.horizontalGradient(
-        colors = listOf(EmeraldBrand, CyanAccent, ElectricBlue)
+        colors = listOf(ElectricBluePrimary, NeonCyan, LuminousOrange)
+    )
+    val OrangePulse = Brush.horizontalGradient(
+        colors = listOf(LuminousOrange, LuminousOrangeSoft)
     )
     val ElectricViolet = Brush.linearGradient(
-        colors = listOf(ElectricBlue, EmeraldBrand)
+        colors = listOf(ElectricBluePrimary, SubtleViolet)
     )
     val CyanBlue = Brush.linearGradient(
-        colors = listOf(CyanAccent, ElectricBlue)
+        colors = listOf(NeonCyan, ElectricBluePrimary)
     )
     val VioletCyan = Brush.linearGradient(
-        colors = listOf(EmeraldBrand, CyanAccent)
+        colors = listOf(SubtleViolet, NeonCyan, LuminousOrange)
     )
     val CertificateDark = Brush.linearGradient(
-        colors = listOf(Color(0xFF06131C), Color(0xFF092A32), Color(0xFF08213D))
+        colors = listOf(SpaceBlack, DeepNavy, DeepNavyMid, Color(0xFF141B3E))
     )
     val GlassBorderDark = Brush.linearGradient(
-        colors = listOf(
-            EmeraldBrandLight.copy(alpha = 0.36f),
-            CyanAccent.copy(alpha = 0.36f),
-            ElectricBlue.copy(alpha = 0.34f)
-        )
+        colors = listOf(Color.Transparent, Color.Transparent)
     )
     val GlassBorderLight = Brush.linearGradient(
-        colors = listOf(
-            EmeraldBrand.copy(alpha = 0.24f),
-            CyanAccent.copy(alpha = 0.24f),
-            ElectricBlue.copy(alpha = 0.24f)
-        )
+        colors = listOf(Color.Transparent, Color.Transparent)
     )
     val SpecularSheenDark = Brush.verticalGradient(
-        colors = listOf(
-            Color.White.copy(alpha = 0.08f),
-            Color.Transparent
-        )
+        colors = listOf(Color.White.copy(alpha = 0.03f), Color.Transparent)
     )
     val SpecularSheenLight = Brush.verticalGradient(
+        colors = listOf(Color.White.copy(alpha = 0.08f), Color.Transparent)
+    )
+    val SplashDark = Brush.verticalGradient(
+        colors = listOf(SpaceBlack, DeepNavy, Color(0xFF08142B), SpaceBlack)
+    )
+    val SplashLight = Brush.verticalGradient(
+        colors = listOf(Color(0xFF040917), DeepNavy, Color(0xFF071A36))
+    )
+    val FloatingBottomBar = Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.56f),
-            Color.White.copy(alpha = 0.0f)
+            Color.Transparent,
+            SpaceBlack.copy(alpha = 0.76f),
+            SpaceBlack.copy(alpha = 0.94f)
+        )
+    )
+    val FloatingBottomBarLight = Brush.verticalGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.0f),
+            Color(0xFFF7FAFF).copy(alpha = 0.88f),
+            Color.White.copy(alpha = 0.97f)
         )
     )
 }
+
+

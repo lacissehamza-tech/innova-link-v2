@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <include domain="database" path="innova_link_local.db" />
+    <exclude domain="sharedpref" path="com.google.firebase.appcheck.debug.store." />
+    <exclude domain="file" path="certificates/" />
+    <exclude domain="file" path="receipt_backups/" />
+</full-backup-content>

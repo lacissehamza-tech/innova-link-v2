@@ -58,14 +58,29 @@ object SecurityHashUtils {
         }
     }
 
+    suspend fun computeAttachmentHashesStrict(
+        context: Context,
+        uris: List<Uri>
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
+        try {
+            val hashes = uris.mapIndexed { index, uri ->
+                sha256Uri(context, uri)
+                    ?: return@withContext Result.failure(
+                        IllegalStateException("Unable to read attachment #${index + 1} bytes for SHA-256 verification.")
+                    )
+            }
+            Result.success(hashes)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun computeAttachmentHashes(
         context: Context,
         uris: List<Uri>
-    ): List<String> = withContext(Dispatchers.IO) {
-        uris.map { uri ->
-            sha256Uri(context, uri) ?: sha256Text(uri.toString())
-        }
-    }
+    ): List<String> = computeAttachmentHashesStrict(context, uris).getOrThrow()
 
     /**
      * Combines ownerUid, canonical text payload (title, description, category),

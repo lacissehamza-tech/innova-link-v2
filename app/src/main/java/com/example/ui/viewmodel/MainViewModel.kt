@@ -36,10 +36,14 @@ import com.example.data.model.Conversation
 import com.example.data.model.FollowRecord
 import com.example.data.model.Institution
 import com.example.data.model.InstitutionDiscussion
+import com.example.data.model.MentorshipRequest
+import com.example.data.model.MentorshipStatus
 import com.example.data.model.PostComment
 import com.example.data.model.ProfileEntry
 import com.example.data.model.ProfileType
 import com.example.data.model.PublicProfile
+import com.example.data.model.ReportReason
+import com.example.data.model.ReportTargetType
 import com.example.data.model.SubscriptionRequest
 import com.example.data.model.SubscriptionTier
 import com.example.data.model.ThemeMode
@@ -49,8 +53,10 @@ import com.example.data.model.VaultAuditLog
 import com.example.data.model.VaultProject
 import com.example.data.model.VaultVersion
 import com.example.data.model.VerificationRequest
+import com.example.data.remote.FirestoreErrorClassifier
 import com.example.data.remote.InnovaRepository
 import com.example.data.remote.LinkedAuthProviders
+import com.example.data.remote.OperationType
 import com.example.data.remote.RecentLoginRequiredException
 import com.example.data.remote.changeUserPassword
 import com.example.data.remote.getLinkedAuthProviders
@@ -105,6 +111,8 @@ class MainViewModel(
     private val firebaseUser: FirebaseUser
 ) : ViewModel() {
 
+    private val _refreshTrigger = MutableStateFlow(0)
+
     private fun <T> Flow<T>.toUiStateFlow(initial: UiState<T> = UiState.Loading): StateFlow<UiState<T>> =
         this.map<T, UiState<T>> { UiState.Success(it) }
             .catch { error ->
@@ -113,8 +121,10 @@ class MainViewModel(
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
                 val rootError = firestoreError ?: error
-                Log.w(TAG, "Error observing Firestore stream", rootError)
-                emit(UiState.Error(rootError.localizedMessage ?: "Failed to sync data"))
+                val classified = FirestoreErrorClassifier.classify(rootError, OperationType.GET)
+                Log.w(TAG, "Stream sync issue: category=${classified.category.code}")
+                val lang = preferences.value.language
+                emit(UiState.Error(classified.localizedMessage(lang)))
             }
             .stateIn(
                 scope = viewModelScope,
@@ -126,13 +136,19 @@ class MainViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AppPreferences())
 
     val userAccount: StateFlow<UiState<UserAccount?>> =
-        repository.observeUserAccount(currentUserId).toUiStateFlow()
+        _refreshTrigger.flatMapLatest {
+            repository.observeUserAccount(currentUserId)
+        }.toUiStateFlow()
 
     val publicProfiles: StateFlow<UiState<List<PublicProfile>>> =
-        repository.observePublicProfiles(currentUserId).toUiStateFlow()
+        _refreshTrigger.flatMapLatest {
+            repository.observePublicProfiles(currentUserId)
+        }.toUiStateFlow()
 
     val vaultProjects: StateFlow<UiState<List<VaultProject>>> =
-        repository.observeVaultProjects(currentUserId).toUiStateFlow()
+        _refreshTrigger.flatMapLatest {
+            repository.observeVaultProjects(currentUserId)
+        }.toUiStateFlow()
 
     val localReceipts: StateFlow<List<VaultReceiptEntity>> =
         repository.observeLocalVaultReceipts(currentUserId)
@@ -142,19 +158,29 @@ class MainViewModel(
         repository.observeLocalNotifications(currentUserId)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
+    val pendingOutboxCount: StateFlow<Int> =
+        repository.observePendingOutboxCount(currentUserId)
+            .catch { emit(0) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), 0)
+
     private val _postsLimit = MutableStateFlow(20L)
     val postsLimit: StateFlow<Long> = _postsLimit.asStateFlow()
 
     val posts: StateFlow<UiState<List<CommunityPost>>> =
-        _postsLimit.flatMapLatest { limit ->
-            repository.observePosts(currentUserId, limit)
-        }.toUiStateFlow()
+        combine(_postsLimit, _refreshTrigger) { limit, _ -> limit }
+            .flatMapLatest { limit ->
+                repository.observePosts(currentUserId, limit)
+            }.toUiStateFlow()
 
     val collaborations: StateFlow<UiState<List<CollaborationRequest>>> =
-        repository.observeCollaborations(currentUserId).toUiStateFlow()
+        _refreshTrigger.flatMapLatest {
+            repository.observeCollaborations(currentUserId)
+        }.toUiStateFlow()
 
     val institutions: StateFlow<UiState<List<Institution>>> =
-        repository.observeInstitutions(currentUserId).toUiStateFlow()
+        _refreshTrigger.flatMapLatest {
+            repository.observeInstitutions(currentUserId)
+        }.toUiStateFlow()
 
     val conversations: StateFlow<UiState<List<Conversation>>> =
         repository.observeConversations(currentUserId).toUiStateFlow()
@@ -260,11 +286,24 @@ class MainViewModel(
             else repository.social.observeInstitutionDiscussions(instId, currentUserId)
         }.toUiStateFlow(initial = UiState.Success(emptyList()))
 
-    val mySubscriptionRequest: StateFlow<UiState<SubscriptionRequest?>> =
-        repository.observeMySubscriptionRequest(currentUserId).toUiStateFlow(initial = UiState.Success(null))
-
     private val _isAdmin = MutableStateFlow(false)
     val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
+
+    val selectedInstitutionMentorshipRequests: StateFlow<UiState<List<MentorshipRequest>>> =
+        combine(_selectedInstitutionIdForDiscussion, institutions, _isAdmin) { instId, instState, admin ->
+            Triple(instId, instState, admin)
+        }.flatMapLatest { (instId, instState, admin) ->
+            if (instId.isNullOrBlank()) {
+                flowOf(emptyList())
+            } else {
+                val inst = (instState as? UiState.Success)?.data?.firstOrNull { it.id == instId }
+                val isOwnerOrAdmin = admin || inst?.ownerId == currentUserId
+                repository.mentorship.observeMentorshipRequests(instId, currentUserId, isOwnerOrAdmin)
+            }
+        }.toUiStateFlow(initial = UiState.Success(emptyList()))
+
+    val mySubscriptionRequest: StateFlow<UiState<SubscriptionRequest?>> =
+        repository.observeMySubscriptionRequest(currentUserId).toUiStateFlow(initial = UiState.Success(null))
 
     val pendingVerifications: StateFlow<UiState<List<VerificationRequest>>> =
         _isAdmin.flatMapLatest { admin ->
@@ -320,14 +359,26 @@ class MainViewModel(
         }
 
         // Keep online presence timestamp updated only when user allows showOnlineStatus
+        // and sync per-account consent/security flags to local DataStore for this session.
         viewModelScope.launch {
-            val acc = userAccount.first { it is UiState.Success } as? UiState.Success
-            val showOnline = acc?.data?.showOnlineStatus ?: true
-            repository.social.updateOnlinePresence(currentUserId, showOnline)
+            val acc = (userAccount.first { it is UiState.Success } as? UiState.Success)?.data
+            if (acc != null && acc.userId == currentUserId) {
+                preferencesManager.setAiConsentGranted(acc.privacyAiConsent)
+                preferencesManager.setAnalyticsOptIn(acc.privacyAnalyticsOptIn)
+                preferencesManager.setBiometricEnabled(acc.biometricLockEnabled)
+                repository.social.updateOnlinePresence(currentUserId, acc.showOnlineStatus)
+            } else {
+                repository.social.updateOnlinePresence(currentUserId, true)
+            }
         }
     }
 
+    fun refreshAllStreams() {
+        _refreshTrigger.value += 1
+    }
+
     fun retryProvisioning() {
+        refreshAllStreams()
         runInitialProvisioning()
     }
 
@@ -341,10 +392,15 @@ class MainViewModel(
                     preferencesManager.clearPendingRegistrationSetup()
                     _provisioningState.value = ProvisioningState.Ready
                 } else {
-                    val msg = result.exceptionOrNull()?.localizedMessage ?: "Profile sync deferred"
-                    Log.w(TAG, "Profile provisioning warning (continuing offline/cached): $msg")
+                    val err = result.exceptionOrNull()
+                    val msg = if (err != null) {
+                        FirestoreErrorClassifier.classify(err, OperationType.WRITE, "users")
+                            .localizedMessage(prefs.language)
+                    } else {
+                        "Sync deferred"
+                    }
+                    Log.w(TAG, "Profile provisioning deferred (continuing cached)")
                     _provisioningState.value = ProvisioningState.Error(msg)
-                    _statusMessages.tryEmit(msg)
                 }
                 _isAdmin.value = repository.checkIsAdmin(currentUserId, firebaseUser)
                 _linkedProviders.value = getLinkedAuthProviders(firebaseUser)
@@ -352,10 +408,11 @@ class MainViewModel(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                Log.e(TAG, "Unexpected startup sync error in MainViewModel", t)
-                val msg = t.localizedMessage ?: "Cloud sync unavailable"
+                Log.w(TAG, "Startup sync deferred in MainViewModel")
+                val prefsLang = preferences.value.language
+                val msg = FirestoreErrorClassifier.classify(t, OperationType.WRITE, "users")
+                    .localizedMessage(prefsLang)
                 _provisioningState.value = ProvisioningState.Error(msg)
-                _statusMessages.tryEmit(msg)
             }
         }
     }
@@ -731,12 +788,24 @@ class MainViewModel(
 
             val limitedAttachments = attachments.take(10)
             val attachmentHashes = if (limitedAttachments.isNotEmpty()) {
-                limitedAttachments.map { draft ->
+                val computed = mutableListOf<String>()
+                for (draft in limitedAttachments) {
                     val precomputed = draft.sha256Hex?.takeIf { SecurityHashUtils.isValidSha256Hex(it) }
-                    precomputed ?: SecurityHashUtils.sha256Uri(context, draft.uri)
-                        ?: SecurityHashUtils.sha256Text(draft.uri.toString())
+                    val realHash = precomputed ?: SecurityHashUtils.sha256Uri(context, draft.uri)
+                    if (realHash == null || !SecurityHashUtils.isValidSha256Hex(realHash)) {
+                        _statusMessages.tryEmit("Unable to read attachment bytes for SHA-256 hashing: ${draft.displayName}")
+                        return@launch
+                    }
+                    computed.add(realHash)
                 }
+                computed
             } else emptyList()
+
+            val vaultUploadMetadata = FirebaseStorageHelper.formatVaultAccessMetadata(
+                ownerUid = currentUserId,
+                authorizedViewerUids = coInventors.map { it.userId },
+                isPublicReadable = accessLevel == AccessLevel.PUBLIC
+            )
 
             val uploadedNames = mutableListOf<String>()
             val uploadedUrls = mutableListOf<String>()
@@ -749,7 +818,8 @@ class MainViewModel(
                         storageFolder = "vault_projects/$currentUserId",
                         preferredName = item.displayName,
                         kind = item.kind,
-                        maxBytes = FirebaseStorageHelper.MAX_VAULT_BYTES
+                        maxBytes = FirebaseStorageHelper.MAX_VAULT_BYTES,
+                        customMetadata = vaultUploadMetadata
                     )
                     if (uploadRes.isFailure) {
                         _isUploadingMedia.value = false
@@ -802,12 +872,24 @@ class MainViewModel(
         viewModelScope.launch {
             val limited = newAttachments.take(10)
             val newHashes = if (limited.isNotEmpty()) {
-                limited.map { draft ->
-                    draft.sha256Hex?.takeIf { SecurityHashUtils.isValidSha256Hex(it) }
-                        ?: SecurityHashUtils.sha256Uri(context, draft.uri)
-                        ?: SecurityHashUtils.sha256Text(draft.uri.toString())
+                val computed = mutableListOf<String>()
+                for (draft in limited) {
+                    val precomputed = draft.sha256Hex?.takeIf { SecurityHashUtils.isValidSha256Hex(it) }
+                    val realHash = precomputed ?: SecurityHashUtils.sha256Uri(context, draft.uri)
+                    if (realHash == null || !SecurityHashUtils.isValidSha256Hex(realHash)) {
+                        _statusMessages.tryEmit("Unable to read attachment bytes for SHA-256 hashing: ${draft.displayName}")
+                        return@launch
+                    }
+                    computed.add(realHash)
                 }
+                computed
             } else vault.attachmentHashes
+
+            val vaultVersionMetadata = FirebaseStorageHelper.formatVaultAccessMetadata(
+                ownerUid = currentUserId,
+                authorizedViewerUids = vault.coInventorUids,
+                isPublicReadable = vault.accessLevel == AccessLevel.PUBLIC.name
+            )
 
             val uploadedNames = mutableListOf<String>()
             val uploadedUrls = mutableListOf<String>()
@@ -820,7 +902,8 @@ class MainViewModel(
                         storageFolder = "vault_projects/$currentUserId",
                         preferredName = item.displayName,
                         kind = item.kind,
-                        maxBytes = FirebaseStorageHelper.MAX_VAULT_BYTES
+                        maxBytes = FirebaseStorageHelper.MAX_VAULT_BYTES,
+                        customMetadata = vaultVersionMetadata
                     )
                     if (up.isFailure) {
                         _isUploadingMedia.value = false
@@ -952,6 +1035,69 @@ class MainViewModel(
             val res = repository.social.reviewCollabApplicant(collabId, applicantUid, projectTitle, status)
             if (res.isSuccess) onDone()
             else _statusMessages.tryEmit(res.exceptionOrNull()?.localizedMessage ?: "Review failed")
+        }
+    }
+
+    fun submitMentorshipRequest(
+        institution: Institution,
+        projectTitle: String,
+        domain: String,
+        university: String,
+        specialization: String,
+        summary: String,
+        successMessage: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val user = (userAccount.value as? UiState.Success)?.data
+            val requesterName = user?.displayName ?: firebaseUser.displayName ?: "Innovator"
+            val res = repository.mentorship.submitMentorshipRequest(
+                institutionId = institution.id,
+                institutionName = institution.name,
+                requesterName = requesterName,
+                requesterUniversity = university.ifBlank { user?.university.orEmpty() },
+                requesterSpecialization = specialization.ifBlank { user?.specialization.orEmpty() },
+                projectTitle = projectTitle,
+                domain = domain,
+                summary = summary
+            )
+            if (res.isSuccess) {
+                _statusMessages.tryEmit(successMessage)
+                onDone()
+            } else {
+                _statusMessages.tryEmit(res.exceptionOrNull()?.localizedMessage ?: "Mentorship request failed")
+            }
+        }
+    }
+
+    fun reviewMentorshipRequest(
+        institutionId: String,
+        request: MentorshipRequest,
+        nextStatus: MentorshipStatus,
+        reviewerNotes: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val res = repository.mentorship.reviewMentorshipRequest(institutionId, request, nextStatus, reviewerNotes)
+            if (res.isSuccess) onDone()
+            else _statusMessages.tryEmit(res.exceptionOrNull()?.localizedMessage ?: "Review update failed")
+        }
+    }
+
+    fun cancelMentorshipRequest(
+        institutionId: String,
+        requestId: String,
+        successMessage: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val res = repository.mentorship.cancelMentorshipRequest(institutionId, requestId)
+            if (res.isSuccess) {
+                _statusMessages.tryEmit(successMessage)
+                onDone()
+            } else {
+                _statusMessages.tryEmit(res.exceptionOrNull()?.localizedMessage ?: "Cancel failed")
+            }
         }
     }
 
@@ -1476,6 +1622,37 @@ class MainViewModel(
         }
     }
 
+    fun submitContentReport(
+        context: Context,
+        targetType: ReportTargetType,
+        targetId: String,
+        targetOwnerUid: String,
+        reason: ReportReason,
+        details: String,
+        successMessage: String,
+        queuedOfflineMessage: String,
+        errorMessage: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val res = repository.submitContentReport(
+                context = context,
+                targetType = targetType,
+                targetId = targetId,
+                targetOwnerUid = targetOwnerUid,
+                reason = reason,
+                details = details
+            )
+            if (res.isSuccess) {
+                val sentImmediately = res.getOrDefault(true)
+                _statusMessages.tryEmit(if (sentImmediately) successMessage else queuedOfflineMessage)
+                onDone()
+            } else {
+                _statusMessages.tryEmit(res.exceptionOrNull()?.localizedMessage ?: errorMessage)
+            }
+        }
+    }
+
     fun deleteAccount(
         credentialManager: CredentialManager? = null,
         reauthRequiredMessage: String,
@@ -1484,8 +1661,7 @@ class MainViewModel(
         viewModelScope.launch {
             val res = repository.deleteAccount(firebaseUser, credentialManager)
             if (res.isSuccess) {
-                preferencesManager.setPendingFcmToken(null)
-                preferencesManager.clearPendingRegistrationSetup()
+                preferencesManager.clearSessionScopedPreferences()
                 onDeleted()
             } else {
                 val err = res.exceptionOrNull()

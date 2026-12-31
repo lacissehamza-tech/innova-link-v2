@@ -11,11 +11,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,7 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -67,16 +66,12 @@ import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,10 +82,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -104,7 +97,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -112,6 +107,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
@@ -130,13 +126,18 @@ import com.example.data.remote.onGoogleSignInClicked
 import com.example.data.remote.sendPasswordResetEmail
 import com.example.data.remote.signInWithEmailPassword
 import com.example.data.remote.signUpWithEmailPassword
-import com.example.ui.theme.CrystalBlue
-import com.example.ui.theme.CyanAccent
-import com.example.ui.theme.EmeraldBrand
-import com.example.ui.theme.EmeraldBrandLight
+import com.example.ui.theme.DeepNavy
+import com.example.ui.theme.ElectricBluePrimary
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.ErrorStateBanner
+import com.example.ui.theme.GlassWhite
+import com.example.ui.theme.GlassWhiteMuted
+import com.example.ui.theme.InnovaAmbientBackdrop
+import com.example.ui.theme.LuminousOrange
+import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.OfflineStatusBanner
+import com.example.ui.theme.SpaceBlack
+import com.example.ui.theme.SubtleViolet
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -201,230 +202,215 @@ fun AuthScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 1. Live University Campus Background (sky, trees, Université Abbas Laghrour Khenchela)
-        Image(
-            painter = painterResource(id = R.drawable.auth_campus_bg),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
-
-        // Subtle blue-to-emerald atmospheric depth overlay (keeps sky & university name crisp at top)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.32f to Color(0xFF002447).copy(alpha = 0.14f),
-                        0.72f to Color(0xFF003B4A).copy(alpha = 0.42f),
-                        1.0f to Color(0xFF003E38).copy(alpha = 0.62f)
-                    )
-                )
-        )
-
-        // 2. Responsive Safe-Drawing Container with centered frosted glass card & zero bottom texts/logos
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-        ) {
-            val minScreenHeight = maxHeight
-
-            Column(
+    InnovaAmbientBackdrop {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Atmospheric subtle campus silhouette blended deep into the Space Black cosmic backdrop
+            Image(
+                painter = painterResource(id = R.drawable.auth_campus_bg),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .heightIn(min = minScreenHeight)
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .alpha(0.16f)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to SpaceBlack.copy(alpha = 0.78f),
+                            0.45f to DeepNavy.copy(alpha = 0.80f),
+                            0.78f to SpaceBlack.copy(alpha = 0.90f),
+                            1.0f to SpaceBlack
+                        )
+                    )
+            )
+
+            // Responsive Safe-Drawing borderless floating auth layout
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .imePadding()
             ) {
-                // Minimal unobtrusive top-end language switcher so AR / FR / EN stays accessible
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
+                val minScreenHeight = maxHeight
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = minScreenHeight)
+                        .padding(horizontal = 24.dp, vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AppLanguage.entries.forEach { lang ->
-                            val active = currentLang == lang
-                            Surface(
-                                onClick = { scope.launch { preferencesManager.setLanguage(lang) } },
-                                shape = RoundedCornerShape(50),
-                                color = if (active) {
-                                    CrystalBlue.copy(alpha = 0.72f)
-                                } else {
-                                    Color(0xFF06253A).copy(alpha = 0.48f)
-                                },
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (active) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.36f)
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                    // Minimal borderless top-end language switcher (AR / FR / EN)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            AppLanguage.entries.forEach { lang ->
+                                val active = currentLang == lang
+                                Column(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { scope.launch { preferencesManager.setLanguage(lang) } }
+                                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    if (active) {
-                                        Icon(
-                                            Icons.Filled.Language,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(12.dp)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (active) {
+                                            Icon(
+                                                Icons.Filled.Language,
+                                                contentDescription = null,
+                                                tint = NeonCyan,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                        }
+                                        Text(
+                                            text = lang.nativeLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (active) NeonCyan else GlassWhiteMuted,
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                                         )
-                                        Spacer(modifier = Modifier.width(4.dp))
                                     }
-                                    Text(
-                                        text = lang.nativeLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
-                                    )
+                                    if (active) {
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .width(18.dp)
+                                                .height(2.dp)
+                                                .background(NeonCyan, RoundedCornerShape(50))
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                Spacer(modifier = Modifier.weight(1f, fill = true))
+                    Spacer(modifier = Modifier.weight(1f, fill = true))
 
-                // 3. Centered Frosted Glass Login / Register / Recovery Card with overlapping glowing blue circle badge
-                Box(
-                    modifier = Modifier
-                        .widthIn(max = 460.dp)
-                        .fillMaxWidth()
-                        .padding(top = 38.dp, bottom = 12.dp),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    val cardShape = RoundedCornerShape(28.dp)
-
-                    // Frosted translucent blue-emerald glass card
-                    Surface(
+                    // Borderless Floating Auth Content directly over Space Black cosmic depth (ZERO card/box/border!)
+                    Column(
                         modifier = Modifier
+                            .widthIn(max = 440.dp)
                             .fillMaxWidth()
-                            .shadow(
-                                elevation = 24.dp,
-                                shape = cardShape,
-                                ambientColor = CrystalBlue.copy(alpha = 0.42f),
-                                spotColor = EmeraldBrand.copy(alpha = 0.42f)
-                            )
-                            .clip(cardShape),
-                        shape = cardShape,
-                        color = Color.Transparent,
-                        border = BorderStroke(
-                            width = 1.6.dp,
-                            brush = Brush.horizontalGradient(
-                                listOf(
-                                    Color(0xFF38BDF8).copy(alpha = 0.85f),
-                                    Color(0xFF67E8F9).copy(alpha = 0.65f),
-                                    Color(0xFF34D399).copy(alpha = 0.88f)
-                                )
-                            )
-                        )
+                            .padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        // Floating brand emblem with soft Electric Blue / Neon Cyan aura
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(
-                                            Color(0xFF063259).copy(alpha = 0.62f),
-                                            Color(0xFF0A4A5A).copy(alpha = 0.54f),
-                                            Color(0xFF064E3B).copy(alpha = 0.58f)
-                                        )
-                                    )
-                                )
-                                .drawBehind {
-                                    // Soft upper glass sheen
-                                    drawRoundRect(
-                                        brush = Brush.verticalGradient(
-                                            listOf(
-                                                Color.White.copy(alpha = 0.22f),
+                            modifier = Modifier.size(84.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(80.dp)
+                                    .background(
+                                        Brush.radialGradient(
+                                            colors = listOf(
+                                                NeonCyan.copy(alpha = 0.28f),
+                                                ElectricBluePrimary.copy(alpha = 0.12f),
                                                 Color.Transparent
                                             )
                                         ),
-                                        cornerRadius = CornerRadius(28.dp.toPx(), 28.dp.toPx()),
-                                        size = size.copy(height = size.height * 0.30f)
+                                        shape = CircleShape
                                     )
+                            )
+                            Image(
+                                painter = painterResource(id = R.drawable.innova_link_fg),
+                                contentDescription = "INNOVA LINK",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(54.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Text(
+                            text = buildAnnotatedString {
+                                withStyle(SpanStyle(color = GlassWhite, fontWeight = FontWeight.ExtraBold)) {
+                                    append("INNOVA ")
                                 }
-                                .padding(top = 48.dp, bottom = 20.dp, start = 20.dp, end = 20.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                withStyle(SpanStyle(color = NeonCyan, fontWeight = FontWeight.ExtraBold)) {
+                                    append("LINK")
+                                }
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            letterSpacing = 2.sp,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Dynamic Screen Heading & Subtitle
+                        Text(
+                            text = when (selectedTab) {
+                                0 -> strings.authTabLogin
+                                1 -> strings.authTabRegister
+                                else -> strings.authTabRecovery
+                            },
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = GlassWhite,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Text(
+                            text = when (selectedTab) {
+                                0 -> strings.authWelcomeTitle
+                                1 -> strings.brandTagline
+                                else -> authStrings.recoveryEmailSectionTitle
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = GlassWhiteMuted,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(24.dp))
+
+                        if (!isOnline) {
+                            OfflineStatusBanner(modifier = Modifier.padding(bottom = 12.dp))
+                        }
+
+                        if (!isFirebaseReady) {
+                            ErrorStateBanner(
+                                message = firebaseError ?: strings.guestCloudRequiresSignIn,
+                                onRetry = onEnterGuestPreview
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
+
+                        if (errorMessage != null) {
+                            ErrorStateBanner(
+                                message = errorMessage!!,
+                                onRetry = { errorMessage = null }
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
+
+                        if (successMessage != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
                             ) {
-                                // Dynamic Card Heading & Welcome Subtitle
+                                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = EmeraldSuccess, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = when (selectedTab) {
-                                        0 -> strings.authTabLogin
-                                        1 -> strings.authTabRegister
-                                        else -> strings.authTabRecovery
-                                    },
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = TextAlign.Center
+                                    text = successMessage!!,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EmeraldSuccess,
+                                    fontWeight = FontWeight.Medium
                                 )
-
-                                Spacer(modifier = Modifier.height(4.dp))
-
-                                Text(
-                                    text = when (selectedTab) {
-                                        0 -> strings.authWelcomeTitle
-                                        1 -> strings.brandTagline
-                                        else -> authStrings.recoveryEmailSectionTitle
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White.copy(alpha = 0.86f),
-                                    textAlign = TextAlign.Center
-                                )
-
-                                Spacer(modifier = Modifier.height(16.dp))
-
-                                if (!isOnline) {
-                                    OfflineStatusBanner(modifier = Modifier.padding(bottom = 10.dp))
-                                }
-
-                                if (!isFirebaseReady) {
-                                    ErrorStateBanner(
-                                        message = firebaseError ?: strings.guestCloudRequiresSignIn,
-                                        onRetry = onEnterGuestPreview
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                }
-
-                                if (errorMessage != null) {
-                                    ErrorStateBanner(
-                                        message = errorMessage!!,
-                                        onRetry = { errorMessage = null }
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                }
-
-                                if (successMessage != null) {
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = EmeraldSuccess.copy(alpha = 0.24f),
-                                        border = BorderStroke(1.dp, EmeraldBrandLight.copy(alpha = 0.72f)),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(bottom = 10.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = EmeraldBrandLight)
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = successMessage!!,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = Color.White
-                                            )
-                                        }
-                                    }
-                                }
+                            }
+                        }
 
                                 AnimatedContent(
                                     targetState = selectedTab,
@@ -589,7 +575,7 @@ fun AuthScreen(
                                                         Icon(
                                                             Icons.Filled.Lock,
                                                             contentDescription = null,
-                                                            tint = EmeraldBrandLight,
+                                                            tint = NeonCyan,
                                                             modifier = Modifier.size(15.dp)
                                                         )
                                                         Spacer(modifier = Modifier.width(5.dp))
@@ -620,7 +606,7 @@ fun AuthScreen(
                                                         Icon(
                                                             Icons.Filled.PersonAdd,
                                                             contentDescription = null,
-                                                            tint = EmeraldBrandLight,
+                                                            tint = NeonCyan,
                                                             modifier = Modifier.size(15.dp)
                                                         )
                                                         Spacer(modifier = Modifier.width(5.dp))
@@ -724,30 +710,32 @@ fun AuthScreen(
                                                         ProfileType.INVESTOR
                                                     ).forEach { role ->
                                                         val isSelected = selectedRole == role
-                                                        FilterChip(
-                                                            selected = isSelected,
-                                                            onClick = { selectedRole = role },
-                                                            leadingIcon = {
-                                                                Icon(
-                                                                    imageVector = roleIcon(role),
-                                                                    contentDescription = null,
-                                                                    modifier = Modifier.size(15.dp)
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .minimumInteractiveComponentSize()
+                                                                .clip(RoundedCornerShape(50))
+                                                                .background(
+                                                                    if (isSelected) ElectricBluePrimary.copy(alpha = 0.24f)
+                                                                    else Color.Transparent
                                                                 )
-                                                            },
-                                                            label = { Text(roleLabel(role, strings), color = Color.White) },
-                                                            colors = FilterChipDefaults.filterChipColors(
-                                                                containerColor = Color.White.copy(alpha = 0.10f),
-                                                                selectedContainerColor = EmeraldBrand.copy(alpha = 0.42f),
-                                                                iconColor = Color.White.copy(alpha = 0.85f),
-                                                                selectedLeadingIconColor = Color.White
-                                                            ),
-                                                            border = FilterChipDefaults.filterChipBorder(
-                                                                enabled = true,
-                                                                selected = isSelected,
-                                                                borderColor = Color.White.copy(alpha = 0.30f),
-                                                                selectedBorderColor = EmeraldBrandLight
+                                                                .clickable { selectedRole = role }
+                                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = roleIcon(role),
+                                                                contentDescription = null,
+                                                                tint = if (isSelected) NeonCyan else GlassWhiteMuted,
+                                                                modifier = Modifier.size(16.dp)
                                                             )
-                                                        )
+                                                            Spacer(modifier = Modifier.width(6.dp))
+                                                            Text(
+                                                                text = roleLabel(role, strings),
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                color = if (isSelected) NeonCyan else GlassWhite,
+                                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                                            )
+                                                        }
                                                     }
                                                 }
 
@@ -888,7 +876,7 @@ fun AuthScreen(
                                                     Icon(
                                                         Icons.AutoMirrored.Filled.ArrowBack,
                                                         contentDescription = null,
-                                                        tint = EmeraldBrandLight,
+                                                        tint = NeonCyan,
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                     Spacer(modifier = Modifier.width(6.dp))
@@ -972,7 +960,7 @@ fun AuthScreen(
 
                                                 Spacer(modifier = Modifier.height(8.dp))
 
-                                                OutlinedButton(
+                                                TextButton(
                                                     onClick = {
                                                         val intent = Intent(
                                                             Intent.ACTION_VIEW,
@@ -984,8 +972,6 @@ fun AuthScreen(
                                                             errorMessage = strings.noBrowserError
                                                         }
                                                     },
-                                                    shape = RoundedCornerShape(50),
-                                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .height(48.dp)
@@ -994,13 +980,13 @@ fun AuthScreen(
                                                     Icon(
                                                         Icons.Filled.LockReset,
                                                         contentDescription = null,
-                                                        tint = EmeraldBrandLight,
+                                                        tint = LuminousOrange,
                                                         modifier = Modifier.size(18.dp)
                                                     )
                                                     Spacer(modifier = Modifier.width(8.dp))
                                                     Text(
                                                         text = strings.authRecoveryButton,
-                                                        color = Color.White,
+                                                        color = LuminousOrange,
                                                         fontWeight = FontWeight.SemiBold
                                                     )
                                                 }
@@ -1018,7 +1004,7 @@ fun AuthScreen(
                                                     Icon(
                                                         Icons.AutoMirrored.Filled.ArrowBack,
                                                         contentDescription = null,
-                                                        tint = EmeraldBrandLight,
+                                                        tint = NeonCyan,
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                     Spacer(modifier = Modifier.width(6.dp))
@@ -1033,88 +1019,35 @@ fun AuthScreen(
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
-                                // Quick Guest Preview kept unobtrusively inside the card (zero bottom-of-screen clutter)
-                                Surface(
-                                    onClick = onEnterGuestPreview,
-                                    shape = RoundedCornerShape(50),
-                                    color = Color.White.copy(alpha = 0.10f),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 44.dp)
-                                        .testTag("guest_preview_button")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Visibility,
-                                            contentDescription = null,
-                                            tint = EmeraldBrandLight,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = strings.authGuestPreviewButton,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = Color.White.copy(alpha = 0.94f),
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
+                        // Minimal borderless floating Guest Preview link
+                        TextButton(
+                            onClick = onEnterGuestPreview,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("guest_preview_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Visibility,
+                                contentDescription = null,
+                                tint = LuminousOrange,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.authGuestPreviewButton,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = LuminousOrange,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
-                    // Overlapping Circular Crystal Blue Group Badge centered on top edge of card
-                    Box(
-                        modifier = Modifier
-                            .offset(y = (-32).dp)
-                            .size(64.dp)
-                            .shadow(
-                                elevation = 14.dp,
-                                shape = CircleShape,
-                                ambientColor = CrystalBlue.copy(alpha = 0.65f),
-                                spotColor = CyanAccent.copy(alpha = 0.55f)
-                            )
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        Color(0xFF1D9BF0),
-                                        CrystalBlue,
-                                        Color(0xFF004BB5)
-                                    )
-                                )
-                            )
-                            .border(
-                                width = 2.dp,
-                                brush = Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.85f),
-                                        Color(0xFF38BDF8).copy(alpha = 0.65f)
-                                    )
-                                ),
-                                shape = CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Groups,
-                            contentDescription = strings.authTabLogin,
-                            tint = Color.White,
-                            modifier = Modifier.size(34.dp)
-                        )
-                    }
+                    Spacer(modifier = Modifier.weight(1f, fill = true))
                 }
-
-                Spacer(modifier = Modifier.weight(1f, fill = true))
             }
         }
     }
@@ -1133,43 +1066,22 @@ private fun FrostedPillInputField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default
 ) {
-    val pillShape = RoundedCornerShape(50)
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp),
-        shape = pillShape,
-        color = Color.White.copy(alpha = 0.14f),
-        border = BorderStroke(
-            width = 1.dp,
-            brush = Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = 0.50f),
-                    Color.White.copy(alpha = 0.22f)
-                )
-            )
-        )
-    ) {
+    // Borderless floating input with luminous underline only (no box, no frame, no border)
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .heightIn(min = 52.dp)
+                .padding(horizontal = 4.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = leadingIcon,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.92f),
+                tint = if (value.isNotEmpty()) NeonCyan else GlassWhiteMuted,
                 modifier = Modifier.size(20.dp)
             )
-            Spacer(modifier = Modifier.width(10.dp))
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(20.dp)
-                    .background(Color.White.copy(alpha = 0.35f))
-            )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(14.dp))
             Box(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart
@@ -1178,7 +1090,7 @@ private fun FrostedPillInputField(
                     Text(
                         text = placeholder,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.78f),
+                        color = GlassWhiteMuted.copy(alpha = 0.82f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1188,11 +1100,11 @@ private fun FrostedPillInputField(
                     onValueChange = onValueChange,
                     singleLine = true,
                     textStyle = TextStyle(
-                        color = Color.White,
+                        color = GlassWhite,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium
                     ),
-                    cursorBrush = SolidColor(EmeraldBrandLight),
+                    cursorBrush = SolidColor(NeonCyan),
                     visualTransformation = if (isPassword && !passwordVisible) {
                         PasswordVisualTransformation()
                     } else {
@@ -1204,19 +1116,33 @@ private fun FrostedPillInputField(
                 )
             }
             if (onTogglePasswordVisibility != null) {
-                IconButton(
-                    onClick = onTogglePasswordVisibility,
-                    modifier = Modifier.size(32.dp)
-                ) {
+                IconButton(onClick = onTogglePasswordVisibility) {
                     Icon(
                         imageVector = if (passwordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                         contentDescription = placeholder,
-                        tint = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(19.dp)
+                        tint = GlassWhiteMuted,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
         }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (value.isNotEmpty()) 1.5.dp else 1.dp)
+                .background(
+                    if (value.isNotEmpty()) {
+                        Brush.horizontalGradient(listOf(ElectricBluePrimary, NeonCyan))
+                    } else {
+                        Brush.horizontalGradient(
+                            listOf(
+                                GlassWhite.copy(alpha = 0.18f),
+                                GlassWhite.copy(alpha = 0.08f)
+                            )
+                        )
+                    }
+                )
+        )
     }
 }
 
@@ -1231,44 +1157,28 @@ private fun AuthPillGradientButton(
 ) {
     val shape = RoundedCornerShape(50)
     val gradientBrush = Brush.horizontalGradient(
-        colors = listOf(
-            CrystalBlue,
-            Color(0xFF0099D8),
-            EmeraldBrand
-        )
+        colors = listOf(ElectricBluePrimary, NeonCyan)
     )
     Button(
         onClick = onClick,
         enabled = enabled && !isLoading,
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .shadow(
-                elevation = if (enabled) 10.dp else 0.dp,
-                shape = shape,
-                ambientColor = CrystalBlue.copy(alpha = 0.45f),
-                spotColor = EmeraldBrand.copy(alpha = 0.45f)
-            ),
+            .height(54.dp),
         shape = shape,
         contentPadding = PaddingValues(0.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Color.Transparent,
-            disabledContainerColor = Color.White.copy(alpha = 0.16f)
-        )
+            disabledContainerColor = GlassWhite.copy(alpha = 0.12f)
+        ),
+        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     brush = if (enabled) gradientBrush else Brush.horizontalGradient(
-                        listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.18f))
-                    ),
-                    shape = shape
-                )
-                .border(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.48f), Color.White.copy(alpha = 0.14f))
+                        listOf(GlassWhite.copy(alpha = 0.14f), GlassWhite.copy(alpha = 0.14f))
                     ),
                     shape = shape
                 ),
@@ -1277,7 +1187,7 @@ private fun AuthPillGradientButton(
             if (isLoading) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(22.dp),
-                    color = Color.White,
+                    color = SpaceBlack,
                     strokeWidth = 2.5.dp
                 )
             } else {
@@ -1289,15 +1199,15 @@ private fun AuthPillGradientButton(
                     Text(
                         text = text,
                         style = MaterialTheme.typography.titleSmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
+                        color = if (enabled) SpaceBlack else GlassWhiteMuted,
+                        fontWeight = FontWeight.ExtraBold
                     )
                     if (trailingArrow) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = if (enabled) SpaceBlack else GlassWhiteMuted,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1314,64 +1224,43 @@ private fun FrostedGooglePillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(50)
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = shape,
-        color = Color(0xFF062F3F).copy(alpha = 0.48f),
-        border = BorderStroke(
-            width = 1.dp,
-            brush = Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = 0.56f), Color.White.copy(alpha = 0.24f))
-            )
-        ),
+    // Borderless floating translucent pill for Google Sign-In
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(50.dp)
+            .height(52.dp)
+            .clip(RoundedCornerShape(50))
+            .background(GlassWhite.copy(alpha = if (enabled) 0.10f else 0.05f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            GoogleColorMark(modifier = Modifier.size(20.dp))
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = text,
-                style = MaterialTheme.typography.titleSmall,
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        GoogleColorMark(modifier = Modifier.size(20.dp))
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleSmall,
+            color = if (enabled) GlassWhite else GlassWhiteMuted,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
 @Composable
 private fun AuthGlassOrDivider(label: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            color = Color.White.copy(alpha = 0.36f)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = Color.White.copy(alpha = 0.90f),
-            modifier = Modifier.padding(horizontal = 12.dp)
-        )
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            color = Color.White.copy(alpha = 0.36f)
-        )
-    }
+    // Pure typography breathing space — zero horizontal lines or dividers
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        color = GlassWhiteMuted,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+    )
 }
 
 @Composable

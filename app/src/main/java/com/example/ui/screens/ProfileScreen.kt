@@ -5,7 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +32,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -110,8 +110,11 @@ import com.example.ui.theme.GradientActionButton
 import com.example.ui.theme.InnovaLogoMark
 import com.example.ui.theme.LoadingStatePanel
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.ProfileSkeleton
 import com.example.ui.theme.RoseError
 import com.example.ui.theme.StatusPill
+import com.example.ui.theme.SyncChipStatus
+import com.example.ui.theme.SyncStatusChip
 import com.example.ui.viewmodel.UsernameCheckState
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -220,6 +223,7 @@ fun ProfileScreen(
     onDeleteAccount: (credentialManager: CredentialManager?, reauthRequiredMessage: String, onDeleted: () -> Unit) -> Unit = { _, _, _ -> },
     onResendEmailVerification: (onResult: (Boolean, String?) -> Unit) -> Unit = { _ -> },
     onRefreshEmailVerification: (onResult: (Boolean, String?) -> Unit) -> Unit = { _ -> },
+    onRetrySync: () -> Unit = {},
     onSignedOut: () -> Unit,
     onNotifySnackbar: (String) -> Unit
 ) {
@@ -371,8 +375,15 @@ fun ProfileScreen(
             }
 
             when (userAccountState) {
-                is UiState.Loading -> item { LoadingStatePanel() }
-                is UiState.Error -> item { ErrorStateBanner(userAccountState.message) }
+                is UiState.Loading -> item { ProfileSkeleton() }
+                is UiState.Error -> item {
+                    SyncStatusChip(
+                        status = SyncChipStatus.OFFLINE_CACHE,
+                        customLabel = userAccountState.message,
+                        onRetry = onRetrySync,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 is UiState.Success -> {
                     item {
                         ProfileHeroHeaderCard(
@@ -789,8 +800,7 @@ private fun SubscriptionPlansSheet(
                     Surface(
                         onClick = { if (tier != SubscriptionTier.FREE) selectedTier = tier },
                         shape = RoundedCornerShape(18.dp),
-                        color = accent.copy(alpha = if (isSelected || isCurrent) 0.14f else 0.06f),
-                        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, accent.copy(alpha = if (isSelected) 0.8f else 0.25f)),
+                        color = accent.copy(alpha = if (isSelected || isCurrent) 0.14f else 0.04f),
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("subscription_tier_${tier.name}")
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
@@ -811,9 +821,9 @@ private fun SubscriptionPlansSheet(
                         FilterChip(selected = billingCycle == "ANNUAL", onClick = { billingCycle = "ANNUAL" }, label = { Text(strings.subscriptionBillingAnnual) })
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(value = institutionInput, onValueChange = { institutionInput = it }, label = { Text(strings.subscriptionInstNameHint) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    TextField(value = institutionInput, onValueChange = { institutionInput = it }, label = { Text(strings.subscriptionInstNameHint) }, singleLine = true, colors = com.example.ui.theme.innovaFloatingFieldColors(), modifier = Modifier.fillMaxWidth())
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(value = notesInput, onValueChange = { notesInput = it }, label = { Text(strings.subscriptionNotesHint) }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    TextField(value = notesInput, onValueChange = { notesInput = it }, label = { Text(strings.subscriptionNotesHint) }, minLines = 2, colors = com.example.ui.theme.innovaFloatingFieldColors(), modifier = Modifier.fillMaxWidth())
                     Spacer(modifier = Modifier.height(12.dp))
                     GradientActionButton(
                         text = "${strings.subscriptionRequestUpgradeButton} (${selectedTier.name})",

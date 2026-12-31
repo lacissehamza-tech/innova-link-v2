@@ -6,7 +6,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -112,7 +111,10 @@ import com.example.ui.components.HubMenuPalette
 import com.example.ui.components.SignatureHubButton
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DarkSurface
+import com.example.ui.theme.DeepBluePrimary
 import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.SkyCyanLight
+import com.example.ui.theme.TurquoiseLight
 import com.example.ui.theme.InnovaAmbientBackdrop
 import com.example.ui.theme.InnovaGradients
 import com.example.ui.theme.LightSurface
@@ -271,22 +273,13 @@ fun GuestPreviewShell(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .background(InnovaGradients.FloatingBottomBar)
                                 .windowInsetsPadding(WindowInsets.navigationBars)
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .shadow(16.dp, RoundedCornerShape(26.dp)),
-                                shape = RoundedCornerShape(26.dp),
-                                color = if (isDark) DarkSurface.copy(alpha = 0.92f) else LightSurface.copy(alpha = 0.94f),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isDark) InnovaGradients.GlassBorderDark else InnovaGradients.GlassBorderLight
-                                )
-                            ) {
+                            Box(modifier = Modifier.weight(1f)) {
                                 NavigationBar(
                                     containerColor = Color.Transparent,
                                     windowInsets = WindowInsets(0, 0, 0, 0),
@@ -303,9 +296,11 @@ fun GuestPreviewShell(
                                             selected = selected,
                                             onClick = { navigateToTab(dest.route) },
                                             colors = NavigationBarItemDefaults.colors(
-                                                selectedIconColor = CyanAccent,
-                                                selectedTextColor = if (isDark) Color.White else ElectricBlue,
-                                                indicatorColor = ElectricBlue.copy(alpha = 0.20f)
+                                                selectedIconColor = if (isDark) com.example.ui.theme.NeonCyan else DeepBluePrimary,
+                                                selectedTextColor = if (isDark) com.example.ui.theme.NeonCyan else DeepBluePrimary,
+                                                indicatorColor = Color.Transparent,
+                                                unselectedIconColor = if (isDark) com.example.ui.theme.GlassWhiteMuted else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = if (isDark) com.example.ui.theme.GlassWhiteMuted else MaterialTheme.colorScheme.onSurfaceVariant
                                             ),
                                             icon = {
                                                 Icon(
@@ -345,7 +340,7 @@ fun GuestPreviewShell(
                 ) {
                     if (useRail) {
                         NavigationRail(
-                            containerColor = if (isDark) DarkSurface.copy(alpha = 0.88f) else LightSurface.copy(alpha = 0.90f)
+                            containerColor = Color.Transparent
                         ) {
                             guestNavItems.forEach { dest ->
                                 val selected = currentRoute == dest.route
@@ -353,8 +348,11 @@ fun GuestPreviewShell(
                                     selected = selected,
                                     onClick = { navigateToTab(dest.route) },
                                     colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = CyanAccent,
-                                        indicatorColor = ElectricBlue.copy(alpha = 0.22f)
+                                        selectedIconColor = if (isDark) com.example.ui.theme.NeonCyan else DeepBluePrimary,
+                                        selectedTextColor = if (isDark) com.example.ui.theme.NeonCyan else DeepBluePrimary,
+                                        indicatorColor = Color.Transparent,
+                                        unselectedIconColor = if (isDark) com.example.ui.theme.GlassWhiteMuted else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = if (isDark) com.example.ui.theme.GlassWhiteMuted else MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
                                     icon = {
                                         Icon(
@@ -377,29 +375,27 @@ fun GuestPreviewShell(
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
-                        // Top Guest Preview Banner with instant Google Sign-In exit
-                        Surface(
-                            color = ElectricBlue.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f)),
-                            shape = RoundedCornerShape(14.dp),
+                        // Top Borderless Floating Guest Preview Strip with instant Google Sign-In exit
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
                                 .testTag("guest_preview_banner")
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    .padding(vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                    Icon(Icons.Filled.Visibility, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.Visibility, contentDescription = null, tint = com.example.ui.theme.LuminousOrange, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = strings.guestPreviewBanner,
                                         style = MaterialTheme.typography.labelMedium,
+                                        color = com.example.ui.theme.GlassWhiteMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -423,6 +419,11 @@ fun GuestPreviewShell(
                                 exitTransition = { fadeOut(tween(160)) }
                             ) {
                                 composable(Routes.HOME) {
+                                    var guestSavedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+                                    val openCollabs = collaborations.count { it.status.equals("OPEN", ignoreCase = true) }
+                                    val homeCopy = remember(preferences.language) {
+                                        com.example.ui.screens.home.homeCopyFor(preferences.language)
+                                    }
                                     HomeScreen(
                                         currentUserId = GUEST_PREVIEW_UID,
                                         userAccountState = UiState.Success(guestAccount),
@@ -433,6 +434,18 @@ fun GuestPreviewShell(
                                         notifications = notifications,
                                         vaultCount = maxOf(vaultProjects.size, localReceipts.size),
                                         institutionsCount = institutions.size,
+                                        openCollaborationsCount = openCollabs,
+                                        isOnline = true,
+                                        savedPostIds = guestSavedIds,
+                                        onToggleSavePost = { post ->
+                                            guestSavedIds = if (post.id in guestSavedIds) {
+                                                notifyLocal(homeCopy.postUnsavedToast)
+                                                guestSavedIds - post.id
+                                            } else {
+                                                notifyLocal(homeCopy.postSavedToast)
+                                                guestSavedIds + post.id
+                                            }
+                                        },
                                         onOpenVault = {
                                             publishInitialMode = 1
                                             publishModeTrigger += 1
@@ -444,6 +457,24 @@ fun GuestPreviewShell(
                                         },
                                         onOpenCampus = {
                                             exploreInitialTab = 3
+                                            exploreTabTrigger += 1
+                                            navigateToTab(Routes.EXPLORE)
+                                        },
+                                        onOpenSearch = {
+                                            exploreInitialTab = 0
+                                            exploreTabTrigger += 1
+                                            navigateToTab(Routes.EXPLORE)
+                                        },
+                                        onOpenProfileTab = {
+                                            navigateToTab(Routes.PROFILE)
+                                        },
+                                        onOpenOpportunities = {
+                                            exploreInitialTab = 2
+                                            exploreTabTrigger += 1
+                                            navigateToTab(Routes.EXPLORE)
+                                        },
+                                        onOpenProjects = {
+                                            exploreInitialTab = 0
                                             exploreTabTrigger += 1
                                             navigateToTab(Routes.EXPLORE)
                                         },

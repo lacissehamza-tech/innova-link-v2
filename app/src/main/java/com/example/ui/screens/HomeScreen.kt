@@ -10,7 +10,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,12 +38,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.RocketLaunch
@@ -53,27 +54,37 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Share
+import com.example.data.model.ReportReason
+import com.example.data.model.ReportTargetType
+import com.example.ui.components.ContentReportDialog
+import com.example.ui.components.contentReportCopyFor
+import com.example.ui.screens.home.HomeFeedFilter
+import com.example.ui.screens.home.HomeFeedFilterBar
+import com.example.ui.screens.home.HomePersonalizer
+import com.example.ui.screens.home.HomeSmartTopBar
+import com.example.ui.screens.home.HomeWelcomeHero
+import com.example.ui.screens.home.InnovaGuideSheet
+import com.example.ui.screens.home.SmartServiceHubGrid
+import com.example.ui.screens.home.VideoAttachmentCard
+import com.example.ui.screens.home.homeCopyFor
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -110,22 +121,38 @@ import com.example.data.model.PostComment
 import com.example.data.model.ProfileType
 import com.example.data.model.UiState
 import com.example.data.model.UserAccount
+import androidx.compose.foundation.lazy.LazyRow
+import com.example.core.config.LocalRemoteUiConfig
+import com.example.core.config.RemoteUiConfig
+import com.example.core.i18n.AppLanguage
 import com.example.ui.theme.AvatarBadge
 import com.example.ui.theme.CyanAccent
+import com.example.ui.theme.DeepBluePrimary
 import com.example.ui.theme.DeepViolet
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.EmptyStatePanel
 import com.example.ui.theme.ErrorStateBanner
+import com.example.ui.theme.FeedPostSkeleton
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.InnovaGradients
 import com.example.ui.theme.InnovaLogoMark
+import com.example.ui.theme.InnovaRadius
+import com.example.ui.theme.InnovaSpacing
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LoadingStatePanel
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.MultiImageGrid
 import com.example.ui.theme.NeonIconContainer
+import com.example.ui.theme.OfflineStatusBanner
 import com.example.ui.theme.RoseError
 import com.example.ui.theme.StatusPill
+import com.example.ui.theme.SyncChipStatus
+import com.example.ui.theme.SyncStatusChip
+import com.example.ui.theme.TurquoiseAccent
+import com.example.ui.theme.TurquoiseLight
 import com.example.ui.theme.VerifiedBadge
+import com.example.ui.theme.parsePostImageUrls
+import androidx.compose.material3.minimumInteractiveComponentSize
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -137,6 +164,9 @@ fun HomeScreen(
     notifications: List<NotificationEntity>,
     vaultCount: Int = 0,
     institutionsCount: Int = 0,
+    openCollaborationsCount: Int = 0,
+    isOnline: Boolean = true,
+    savedPostIds: Set<String> = emptySet(),
     blockedUids: Set<String> = emptySet(),
     mutedUids: Set<String> = emptySet(),
     postsLimit: Long = 20L,
@@ -144,28 +174,43 @@ fun HomeScreen(
     onOpenVault: () -> Unit,
     onOpenAiAssistant: () -> Unit,
     onOpenCampus: () -> Unit,
+    onOpenCampusWithQuery: (String) -> Unit = { onOpenCampus() },
+    onOpenSearch: () -> Unit = onOpenCampus,
+    onOpenProfileTab: (() -> Unit)? = null,
+    onOpenOpportunities: () -> Unit = onOpenCampus,
+    onOpenProjects: () -> Unit = onOpenCampus,
+    onOpenComposer: () -> Unit = onOpenVault,
     onOpenProfile: (String) -> Unit = {},
     onOpenHashtag: (String) -> Unit = {},
     onNotificationClick: (NotificationEntity) -> Unit = {},
     onToggleLike: (CommunityPost) -> Unit,
+    onToggleSavePost: (CommunityPost) -> Unit = {},
     onSelectPostForComments: (String?) -> Unit,
     onAddComment: (postId: String, text: String, postAuthorId: String, postTitle: String, onDone: () -> Unit) -> Unit,
     onUpdatePost: (postId: String, title: String, content: String, category: String, hashtagsRaw: String, onDone: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
     onDeletePost: (postId: String, onDone: () -> Unit) -> Unit = { _, _ -> },
+    onReportPost: (post: CommunityPost, reason: ReportReason, details: String) -> Unit = { _, _, _ -> },
     onMarkNotificationsRead: () -> Unit,
     onSeedEcosystem: () -> Unit,
+    onRetryFeed: () -> Unit = {},
+    syncChipStatus: SyncChipStatus = SyncChipStatus.SYNCED,
     onNotifySnackbar: (String) -> Unit
 ) {
     val strings = LocalAppStrings.current
     val currentLanguage = LocalAppLanguage.current
+    val remoteConfig = LocalRemoteUiConfig.current
     val extStrings = remember(currentLanguage) { profileExtendedStringsFor(currentLanguage) }
+    val copy = remember(currentLanguage) { homeCopyFor(currentLanguage) }
     val context = LocalContext.current
     val isDark = LocalIsDarkTheme.current
-    var trendingOnly by remember { mutableStateOf(false) }
+
+    var selectedFilter by remember { mutableStateOf(HomeFeedFilter.ALL) }
     var activePostForComments by remember { mutableStateOf<CommunityPost?>(null) }
     var activePostToEdit by remember { mutableStateOf<CommunityPost?>(null) }
     var activePostToDelete by remember { mutableStateOf<CommunityPost?>(null) }
+    var activePostToReport by remember { mutableStateOf<CommunityPost?>(null) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
+    var showGuideSheet by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -174,6 +219,7 @@ fun HomeScreen(
     }
 
     val user = (userAccountState as? UiState.Success)?.data
+    val userRole = ProfileType.safeValueOf(user?.profileType)
     val unreadCount = notifications.count { !it.readFlag }
     val postsCount = (postsState as? UiState.Success)?.data?.size ?: 0
 
@@ -184,414 +230,210 @@ fun HomeScreen(
         LazyColumn(
             modifier = Modifier
                 .widthIn(max = 760.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .fillMaxSize()
+                .testTag("home_feed_list"),
+            contentPadding = PaddingValues(horizontal = InnovaSpacing.screenHorizontal, vertical = InnovaSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(InnovaSpacing.md)
         ) {
-            // Top Brand & Telemetry Header
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            // 1. Smart Top Bar (Logo, Unified Search, AI, Notifications, Profile)
+            item(key = "smart_top_bar") {
+                HomeSmartTopBar(
+                    user = user,
+                    unreadCount = unreadCount,
+                    showAiShortcut = remoteConfig.showAiShortcut,
+                    syncChipStatus = syncChipStatus,
+                    strings = strings,
+                    copy = copy,
+                    onOpenSearch = onOpenSearch,
+                    onOpenAiAssistant = onOpenAiAssistant,
+                    onOpenNotifications = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        showNotificationsSheet = true
+                        onMarkNotificationsRead()
+                    },
+                    onOpenProfileTab = {
+                        if (onOpenProfileTab != null) onOpenProfileTab()
+                        else if (currentUserId.isNotBlank()) onOpenProfile(currentUserId)
+                    },
+                    onRetryFeed = onRetryFeed
+                )
+            }
+
+            // 2. Interactive Personalized Welcome Hero + Live Ecosystem Telemetry
+            item(key = "welcome_hero") {
+                HomeWelcomeHero(
+                    user = user,
+                    displayFallbackName = extStrings.defaultInnovatorName,
+                    language = currentLanguage,
+                    strings = strings,
+                    copy = copy,
+                    postsCount = postsCount,
+                    vaultCount = vaultCount,
+                    openOpportunitiesCount = openCollaborationsCount,
+                    institutionsCount = institutionsCount,
+                    onOpenComposer = onOpenComposer,
+                    onOpenVault = onOpenVault,
+                    onOpenOpportunities = onOpenOpportunities,
+                    onOpenInstitutions = onOpenCampus
+                )
+            }
+
+            // 3. 6 Role-Ordered Smart Service Cards
+            item(key = "smart_service_hub") {
+                SmartServiceHubGrid(
+                    userRole = userRole,
+                    strings = strings,
+                    copy = copy,
+                    vaultCount = vaultCount,
+                    openOpportunitiesCount = openCollaborationsCount,
+                    institutionsCount = institutionsCount,
+                    onOpenGuide = { showGuideSheet = true },
+                    onOpenVault = onOpenVault,
+                    onOpenOpportunities = onOpenOpportunities,
+                    onOpenInstitutions = onOpenCampus,
+                    onOpenAiAssistant = onOpenAiAssistant,
+                    onOpenProjects = onOpenProjects
+                )
+            }
+
+            // 4. Compact Quick Composer Entry
+            item(key = "quick_composer") {
+                GlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_quick_composer"),
+                    cornerRadius = InnovaRadius.lg,
+                    contentPadding = PaddingValues(InnovaSpacing.md)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        InnovaLogoMark(
-                            size = 40.dp,
-                            animatePulse = false,
-                            showWordmark = false
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = androidx.compose.ui.text.buildAnnotatedString {
-                                        append("INNOVA ")
-                                        pushStyle(
-                                            androidx.compose.ui.text.SpanStyle(
-                                                color = if (isDark) {
-                                                    com.example.ui.theme.EmeraldBrandLight
-                                                } else {
-                                                    com.example.ui.theme.EmeraldBrand
-                                                }
-                                            )
-                                        )
-                                        append("LINK")
-                                        pop()
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                if (user?.verificationStatus == "VERIFIED") {
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    VerifiedBadge()
-                                }
-                            }
+                        if (!user?.photoUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = user?.photoUrl,
+                                contentDescription = user?.displayName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            AvatarBadge(
+                                initials = user?.displayName?.ifBlank { "IN" } ?: "IN",
+                                size = 38.dp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clickable(onClick = onOpenComposer)
+                                .padding(vertical = 8.dp)
+                        ) {
                             Text(
-                                text = "${strings.homeGreetingPrefix} ${user?.displayName ?: extStrings.defaultInnovatorName}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = remoteConfig.composerHintFor(currentLanguage),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (isDark) com.example.ui.theme.GlassWhiteMuted else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            onClick = onOpenAiAssistant,
-                            shape = RoundedCornerShape(14.dp),
-                            color = DeepViolet.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, DeepViolet.copy(alpha = 0.45f)),
-                            modifier = Modifier.testTag("home_ai_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.AutoAwesome,
-                                    contentDescription = strings.aiTitle,
-                                    tint = DeepViolet,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "AI",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
-                                    showNotificationsSheet = true
-                                    onMarkNotificationsRead()
-                                },
-                                modifier = Modifier.testTag("home_notifications_button")
-                            ) {
-                                BadgedBox(
-                                    badge = {
-                                        if (unreadCount > 0) {
-                                            Badge(containerColor = CyanAccent, contentColor = Color(0xFF002429)) {
-                                                Text(unreadCount.toString(), fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Notifications,
-                                        contentDescription = strings.notificationsTitle
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 3D Hero Dashboard Banner
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(192.dp)
-                        .shadow(
-                            elevation = 16.dp,
-                            shape = RoundedCornerShape(26.dp),
-                            ambientColor = ElectricBlue.copy(alpha = 0.32f),
-                            spotColor = CyanAccent.copy(alpha = 0.28f)
-                        )
-                        .clip(RoundedCornerShape(26.dp))
-                        .border(
-                            width = 1.dp,
-                            brush = if (isDark) InnovaGradients.GlassBorderDark else InnovaGradients.GlassBorderLight,
-                            shape = RoundedCornerShape(26.dp)
-                        )
-                        .clickable(onClick = onOpenVault)
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_hero_innovation),
-                        contentDescription = strings.homeHeroTitle,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        Color(0xFF050814).copy(alpha = 0.92f),
-                                        Color(0xFF0C1838).copy(alpha = 0.78f),
-                                        Color(0xFF14113A).copy(alpha = 0.56f)
-                                    )
-                                )
-                            )
-                            .padding(20.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.align(Alignment.TopStart),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            StatusPill(text = extStrings.homeHeroBadge, color = CyanAccent)
-                        }
-
-                        Column(modifier = Modifier.align(Alignment.BottomStart)) {
-                            Text(
-                                text = strings.homeHeroTitle,
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
                             Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = strings.homeHeroSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.86f),
-                                maxLines = 2
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Prominent "Protect My Innovation" Quick CTA Banner
-            item {
-                Surface(
-                    onClick = onOpenVault,
-                    shape = RoundedCornerShape(22.dp),
-                    color = Color.Transparent,
-                    border = BorderStroke(1.2.dp, CyanAccent.copy(alpha = 0.65f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(
-                            elevation = 14.dp,
-                            shape = RoundedCornerShape(22.dp),
-                            ambientColor = ElectricBlue.copy(alpha = 0.35f),
-                            spotColor = CyanAccent.copy(alpha = 0.35f)
-                        )
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(InnovaGradients.PrimaryVivid)
-                        .testTag("protect_innovation_cta")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color.White.copy(alpha = 0.18f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.VerifiedUser,
-                                    contentDescription = strings.protectInnovationButton,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = strings.protectInnovationButton,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = strings.protectInnovationSubtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.88f),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(
+                                        if (isDark) com.example.ui.theme.GlassWhite.copy(alpha = 0.14f)
+                                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+                                    )
+                            )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null,
-                            tint = Color.White
-                        )
                     }
                 }
             }
 
-            // Live Ecosystem Dashboard Telemetry Strip
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    DashboardStatTile(
-                        value = postsCount.toString(),
-                        label = strings.homeStatPosts,
-                        icon = Icons.Filled.RocketLaunch,
-                        accent = ElectricBlue,
-                        modifier = Modifier.weight(1f)
-                    )
-                    DashboardStatTile(
-                        value = vaultCount.toString(),
-                        label = strings.homeStatVault,
-                        icon = Icons.Filled.Shield,
-                        accent = DeepViolet,
-                        modifier = Modifier.weight(1f)
-                    )
-                    DashboardStatTile(
-                        value = institutionsCount.toString(),
-                        label = strings.homeStatInstitutions,
-                        icon = Icons.Filled.AccountBalance,
-                        accent = CyanAccent,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // 3 Quick Ecosystem Shortcuts (3D Glass Tiles)
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    QuickActionTile(
-                        title = strings.homeQuickVault,
-                        subtitle = strings.homeQuickVaultSub,
-                        icon = Icons.Filled.Security,
-                        accent = ElectricBlue,
-                        onClick = onOpenVault,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_vault_tile")
-                    )
-                    QuickActionTile(
-                        title = strings.homeQuickAi,
-                        subtitle = strings.homeQuickAiSub,
-                        icon = Icons.Filled.AutoAwesome,
-                        accent = DeepViolet,
-                        onClick = onOpenAiAssistant,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_ai_tile")
-                    )
-                    QuickActionTile(
-                        title = strings.homeQuickCampus,
-                        subtitle = strings.homeQuickCampusSub,
-                        icon = Icons.Filled.School,
-                        accent = CyanAccent,
-                        onClick = onOpenCampus,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_campus_tile")
-                    )
-                }
-            }
-
-            // Feed Title & Filter Chips
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            // 5. Feed Section Title & Role/Interest Filter Chips
+            item(key = "feed_header") {
+                Column(verticalArrangement = Arrangement.spacedBy(InnovaSpacing.sm)) {
                     Text(
                         text = strings.homeFeedTitle,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = !trendingOnly,
-                            onClick = { trendingOnly = false },
-                            label = { Text(strings.homeFilterAll) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ElectricBlue.copy(alpha = 0.20f),
-                                selectedLabelColor = MaterialTheme.colorScheme.onSurface
-                            )
-                        )
-                        FilterChip(
-                            selected = trendingOnly,
-                            onClick = { trendingOnly = true },
-                            label = { Text(strings.homeFilterTrending) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Filled.Whatshot,
-                                    contentDescription = null,
-                                    tint = if (trendingOnly) CyanAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = DeepViolet.copy(alpha = 0.22f),
-                                selectedLabelColor = MaterialTheme.colorScheme.onSurface
-                            )
-                        )
-                    }
+                    HomeFeedFilterBar(
+                        selectedFilter = selectedFilter,
+                        savedCount = savedPostIds.size,
+                        strings = strings,
+                        copy = copy,
+                        onSelectFilter = { selectedFilter = it }
+                    )
+                }
+            }
+
+            // 6. Explicit 5-State Feed Rendering (Loading / Offline / Error / Empty / Success)
+            if (!isOnline && postsState is UiState.Success && postsState.data.isNotEmpty()) {
+                item(key = "offline_notice_inline") {
+                    OfflineStatusBanner()
                 }
             }
 
             when (postsState) {
                 is UiState.Loading -> {
-                    item { LoadingStatePanel() }
+                    items(3) {
+                        FeedPostSkeleton()
+                    }
                 }
                 is UiState.Error -> {
-                    item {
+                    item(key = "feed_error_state") {
                         ErrorStateBanner(
                             message = postsState.message,
-                            onRetry = onSeedEcosystem
+                            onRetry = onRetryFeed
                         )
                     }
                 }
                 is UiState.Success -> {
-                    val visiblePosts = postsState.data.filter {
-                        it.authorId !in blockedUids && it.authorId !in mutedUids
-                    }
-                    val list = if (trendingOnly) {
-                        visiblePosts.sortedByDescending { it.trendingScore }
-                    } else {
-                        visiblePosts
-                    }
+                    val list = HomePersonalizer.filterAndSortPosts(
+                        posts = postsState.data,
+                        filter = selectedFilter,
+                        user = user,
+                        savedPostIds = savedPostIds,
+                        blockedUids = blockedUids,
+                        mutedUids = mutedUids
+                    )
                     if (list.isEmpty()) {
-                        item {
-                            EmptyStatePanel(
-                                title = strings.homeEmptyFeedTitle,
-                                body = strings.homeEmptyFeedBody,
-                                actionText = strings.seedDemoEcosystem,
-                                onAction = onSeedEcosystem
-                            )
+                        item(key = "feed_empty_state") {
+                            when (selectedFilter) {
+                                HomeFeedFilter.SAVED -> EmptyStatePanel(
+                                    title = copy.emptySavedTitle,
+                                    body = copy.emptySavedBody,
+                                    actionText = copy.showAllAction,
+                                    onAction = { selectedFilter = HomeFeedFilter.ALL }
+                                )
+                                HomeFeedFilter.MEDIA -> EmptyStatePanel(
+                                    title = copy.emptyMediaTitle,
+                                    body = copy.emptyMediaBody,
+                                    actionText = copy.showAllAction,
+                                    onAction = { selectedFilter = HomeFeedFilter.ALL }
+                                )
+                                else -> EmptyStatePanel(
+                                    title = strings.homeEmptyFeedTitle,
+                                    body = strings.homeEmptyFeedBody,
+                                    actionText = strings.seedDemoEcosystem,
+                                    onAction = onSeedEcosystem
+                                )
+                            }
                         }
                     } else {
                         items(list, key = { it.id }) { post ->
                             CommunityPostCard(
                                 post = post,
                                 currentUserId = currentUserId,
+                                isSaved = post.id in savedPostIds,
+                                onToggleSave = { onToggleSavePost(post) },
                                 onAuthorClick = { onOpenProfile(post.authorId) },
                                 onHashtagClick = onOpenHashtag,
                                 onToggleLike = { onToggleLike(post) },
@@ -611,16 +453,25 @@ fun HomeScreen(
                                 } else null,
                                 onDelete = if (post.authorId == currentUserId) {
                                     { activePostToDelete = post }
+                                } else null,
+                                onReport = if (post.authorId != currentUserId && post.authorId.isNotBlank()) {
+                                    { activePostToReport = post }
                                 } else null
                             )
                         }
-                        if (postsState.data.size >= postsLimit) {
-                            item {
-                                OutlinedButton(
+                        if (postsState.data.size >= postsLimit && selectedFilter == HomeFeedFilter.ALL) {
+                            item(key = "load_more_posts") {
+                                TextButton(
                                     onClick = onLoadMorePosts,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
                                 ) {
-                                    Text(extStrings.loadMoreButton)
+                                    Text(
+                                        extStrings.loadMoreButton,
+                                        color = if (isDark) com.example.ui.theme.NeonCyan else MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                         }
@@ -628,6 +479,19 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    // Interactive INNOVA GUIDE Sheet
+    if (showGuideSheet) {
+        InnovaGuideSheet(
+            onDismiss = { showGuideSheet = false },
+            onOpenVault = onOpenVault,
+            onOpenAiAssistant = onOpenAiAssistant,
+            onOpenOpportunities = onOpenOpportunities,
+            onOpenInstitutions = onOpenCampus,
+            onOpenComposer = onOpenComposer,
+            onOpenInstitutionsWithQuery = onOpenCampusWithQuery
+        )
     }
 
     // Comments Bottom Sheet
@@ -670,10 +534,25 @@ fun HomeScreen(
         )
     }
 
+    // Report Post Dialog
+    val postToReport = activePostToReport
+    if (postToReport != null) {
+        ContentReportDialog(
+            targetType = ReportTargetType.POST,
+            onDismiss = { activePostToReport = null },
+            onSubmit = { reason, details ->
+                onReportPost(postToReport, reason, details)
+                activePostToReport = null
+            }
+        )
+    }
+
     // In-App Notifications Center Bottom Sheet
     if (showNotificationsSheet) {
         ModalBottomSheet(
             onDismissRequest = { showNotificationsSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ) {
             Column(
@@ -772,6 +651,8 @@ fun PostCommentsBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
@@ -825,16 +706,16 @@ fun PostCommentsBottomSheet(
                 }
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(
+                TextField(
                     value = commentInput,
                     onValueChange = { commentInput = it },
                     placeholder = { Text(strings.homeAddCommentHint) },
-                    shape = RoundedCornerShape(16.dp),
+                    colors = com.example.ui.theme.innovaFloatingFieldColors(),
                     modifier = Modifier.weight(1f),
                     singleLine = true
                 )
@@ -954,6 +835,8 @@ fun EditPostBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
@@ -961,43 +844,52 @@ fun EditPostBottomSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(strings.postEditSheetTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            OutlinedTextField(
+            Text(
+                strings.postEditSheetTitle,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold
+            )
+            TextField(
                 value = title,
                 onValueChange = { title = it },
                 label = { Text(strings.publishFieldTitle) },
                 singleLine = true,
+                colors = com.example.ui.theme.innovaFloatingFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
-            OutlinedTextField(
+            TextField(
                 value = content,
                 onValueChange = { content = it },
                 label = { Text(strings.publishFieldDescription) },
                 minLines = 3,
+                colors = com.example.ui.theme.innovaFloatingFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
-            OutlinedTextField(
+            TextField(
                 value = category,
                 onValueChange = { category = it },
                 label = { Text(strings.publishFieldCategory) },
                 singleLine = true,
+                colors = com.example.ui.theme.innovaFloatingFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
-            OutlinedTextField(
+            TextField(
                 value = hashtagsRaw,
                 onValueChange = { hashtagsRaw = it },
                 label = { Text(strings.publishFieldHashtags) },
                 singleLine = true,
+                colors = com.example.ui.theme.innovaFloatingFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-                    Text(strings.cancelText)
+                TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
+                    Text(strings.cancelText, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Button(
                     onClick = { onSave(title, content, category, hashtagsRaw) },
@@ -1042,15 +934,21 @@ fun DeletePostConfirmDialog(
 fun CommunityPostCard(
     post: CommunityPost,
     currentUserId: String,
+    isSaved: Boolean = false,
+    onToggleSave: (() -> Unit)? = null,
     onAuthorClick: (() -> Unit)? = null,
     onHashtagClick: ((String) -> Unit)? = null,
     onToggleLike: () -> Unit,
     onOpenComments: () -> Unit,
     onShare: () -> Unit,
     onEdit: (() -> Unit)? = null,
-    onDelete: (() -> Unit)? = null
+    onDelete: (() -> Unit)? = null,
+    onReport: (() -> Unit)? = null
 ) {
     val strings = LocalAppStrings.current
+    val activeLang = LocalAppLanguage.current
+    val copy = remember(activeLang) { homeCopyFor(activeLang) }
+    val isDark = LocalIsDarkTheme.current
     val liked = currentUserId in post.likedByUids
     val roleText = roleLabel(ProfileType.safeValueOf(post.authorRole), strings)
     val likeScale by animateFloatAsState(
@@ -1058,34 +956,46 @@ fun CommunityPostCard(
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "like_pop"
     )
+    val dateLabel = remember(post.createdAt) {
+        post.createdAt?.toDate()?.let { d ->
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(d)
+        }.orEmpty()
+    }
+    val actionAccent = if (isDark) TurquoiseLight else DeepBluePrimary
 
     GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 24.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("post_card_${post.id}"),
+        cornerRadius = InnovaRadius.xl,
         elevatedGlow = post.trendingScore >= 10,
-        contentPadding = PaddingValues(18.dp)
+        contentPadding = PaddingValues(InnovaSpacing.lg)
     ) {
-        // Subtle gradient accent line at top of project card
+        // Subtle Phase 3 gradient accent bar at top of project card
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.32f)
                 .height(3.dp)
-                .clip(RoundedCornerShape(50))
+                .clip(RoundedCornerShape(InnovaRadius.pill))
                 .background(InnovaGradients.PrimaryVivid)
         )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(InnovaSpacing.md))
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = if (onAuthorClick != null && post.authorId.isNotBlank()) Modifier.clickable(onClick = onAuthorClick) else Modifier
+            modifier = if (onAuthorClick != null && post.authorId.isNotBlank()) {
+                Modifier.clickable(onClick = onAuthorClick)
+            } else Modifier
         ) {
-            AvatarBadge(initials = post.authorName, size = 46.dp)
-            Spacer(modifier = Modifier.width(12.dp))
+            AvatarBadge(initials = post.authorName, size = 44.dp)
+            Spacer(modifier = Modifier.width(InnovaSpacing.md))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = post.authorName,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = listOfNotNull(
@@ -1097,10 +1007,19 @@ fun CommunityPostCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (dateLabel.isNotBlank()) {
+                    Text(
+                        text = dateLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             if (onEdit != null) {
                 IconButton(onClick = onEdit, modifier = Modifier.testTag("edit_post_${post.id}")) {
-                    Icon(Icons.Filled.Edit, contentDescription = strings.postEditAction, tint = CyanAccent, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.Edit, contentDescription = strings.postEditAction, tint = actionAccent, modifier = Modifier.size(18.dp))
                 }
             }
             if (onDelete != null) {
@@ -1108,10 +1027,25 @@ fun CommunityPostCard(
                     Icon(Icons.Filled.Delete, contentDescription = strings.postDeleteAction, tint = RoseError, modifier = Modifier.size(18.dp))
                 }
             }
-            StatusPill(text = post.category, color = ElectricBlue)
+            if (onReport != null) {
+                val localizedReportLabel = remember(activeLang) { contentReportCopyFor(activeLang).actionLabel }
+                IconButton(onClick = onReport, modifier = Modifier.testTag("report_post_${post.id}")) {
+                    Icon(
+                        Icons.Filled.Flag,
+                        contentDescription = localizedReportLabel,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        if (post.category.isNotBlank()) {
+            Spacer(modifier = Modifier.height(InnovaSpacing.sm))
+            StatusPill(text = post.category, color = actionAccent)
+        }
+
+        Spacer(modifier = Modifier.height(InnovaSpacing.md))
         Text(
             text = post.title,
             style = MaterialTheme.typography.titleMedium,
@@ -1125,169 +1059,187 @@ fun CommunityPostCard(
         )
 
         val context = LocalContext.current
-        if (post.imageUrl.isNotBlank() && !post.imageLabel.endsWith(".pdf", ignoreCase = true)) {
-            Spacer(modifier = Modifier.height(10.dp))
-            AsyncImage(
-                model = post.imageUrl,
-                contentDescription = post.imageLabel.ifBlank { post.title },
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 140.dp, max = 220.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .border(1.dp, CyanAccent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-                    .clickable {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(post.imageUrl)))
-                        } catch (_: ActivityNotFoundException) {
+        val allMediaUrls = remember(post.imageUrl) { parsePostImageUrls(post.imageUrl) }
+        val videoUrls = remember(post.imageUrl) { HomePersonalizer.extractSafeVideoUrls(post.imageUrl) }
+        val imageUrls = remember(allMediaUrls, videoUrls) { allMediaUrls.filterNot { it in videoUrls } }
+
+        if (videoUrls.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(InnovaSpacing.sm))
+            Column(verticalArrangement = Arrangement.spacedBy(InnovaSpacing.xs)) {
+                videoUrls.forEach { vUrl ->
+                    VideoAttachmentCard(
+                        videoUrl = vUrl,
+                        label = post.imageLabel.ifBlank { post.title },
+                        actionLabel = copy.videoOpenLabel,
+                        onOpen = { safeUrl ->
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
+                            } catch (_: ActivityNotFoundException) {
+                            }
                         }
-                    }
-            )
-        } else if (post.imageLabel.isNotBlank() || post.imageUrl.isNotBlank()) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Surface(
-                onClick = {
-                    if (post.imageUrl.isNotBlank()) {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(post.imageUrl)))
-                        } catch (_: ActivityNotFoundException) {
-                        }
-                    }
-                },
-                shape = RoundedCornerShape(14.dp),
-                color = ElectricBlue.copy(alpha = 0.10f),
-                border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.28f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = if (post.imageUrl.isNotBlank()) Icons.Filled.OpenInNew else Icons.Filled.AttachFile,
-                        contentDescription = null,
-                        tint = CyanAccent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = post.imageLabel.ifBlank { strings.openAttachmentText },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
+            }
+        }
+
+        if (imageUrls.isNotEmpty() && !post.imageLabel.endsWith(".pdf", ignoreCase = true)) {
+            Spacer(modifier = Modifier.height(InnovaSpacing.sm))
+            MultiImageGrid(
+                imageUrls = imageUrls,
+                contentDescriptionBase = post.imageLabel.ifBlank { post.title },
+                onImageClick = { safeUrl ->
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
+                    } catch (_: ActivityNotFoundException) {
+                    }
+                }
+            )
+        } else if (videoUrls.isEmpty() && (post.imageLabel.isNotBlank() || post.imageUrl.isNotBlank())) {
+            Spacer(modifier = Modifier.height(InnovaSpacing.sm))
+            Row(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable {
+                        if (RemoteUiConfig.isSafeHttpsUrl(post.imageUrl)) {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(post.imageUrl)))
+                            } catch (_: ActivityNotFoundException) {
+                            }
+                        }
+                    }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = if (post.imageUrl.isNotBlank()) Icons.Filled.OpenInNew else Icons.Filled.AttachFile,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = post.imageLabel.ifBlank { strings.openAttachmentText },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
         }
 
         if (post.hashtags.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(InnovaSpacing.sm))
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 post.hashtags.forEach { tag ->
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = CyanAccent.copy(alpha = 0.10f),
-                        modifier = if (onHashtagClick != null) Modifier.clickable { onHashtagClick(tag) } else Modifier
-                    ) {
-                        Text(
-                            text = tag,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CyanAccent,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
+                    Text(
+                        text = tag,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = (if (onHashtagClick != null) {
+                            Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable { onHashtagClick(tag) }
+                        } else Modifier).padding(vertical = 4.dp)
+                    )
                 }
             }
         }
 
-        HorizontalDivider(
-            modifier = Modifier.padding(vertical = 12.dp),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-        )
+        Spacer(modifier = Modifier.height(10.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                onClick = onToggleLike,
-                shape = RoundedCornerShape(12.dp),
-                color = if (liked) RoseError.copy(alpha = 0.14f) else Color.Transparent
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable(onClick = onToggleLike)
+                    .padding(horizontal = 6.dp, vertical = 10.dp)
+                    .testTag("like_post_${post.id}")
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                Icon(
+                    imageVector = if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    contentDescription = strings.homeLike,
+                    tint = if (liked) com.example.ui.theme.LuminousOrange else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer {
+                            scaleX = likeScale
+                            scaleY = likeScale
+                        }
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "${post.likesCount}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (liked) FontWeight.Bold else FontWeight.Medium,
+                    color = if (liked) com.example.ui.theme.LuminousOrange else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable(onClick = onOpenComments)
+                    .padding(horizontal = 6.dp, vertical = 10.dp)
+                    .testTag("comment_post_${post.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ChatBubbleOutline,
+                    contentDescription = strings.homeComment,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "${post.commentsCount}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (onToggleSave != null) {
+                IconButton(
+                    onClick = onToggleSave,
+                    modifier = Modifier.testTag("save_post_${post.id}")
                 ) {
                     Icon(
-                        imageVector = if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = strings.homeLike,
-                        tint = if (liked) RoseError else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .graphicsLayer {
-                                scaleX = likeScale
-                                scaleY = likeScale
-                            }
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "${post.likesCount}",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (liked) FontWeight.Bold else FontWeight.Medium,
-                        color = if (liked) RoseError else MaterialTheme.colorScheme.onSurfaceVariant
+                        imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = if (isSaved) copy.savedAction else copy.saveAction,
+                        tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
 
-            Surface(
-                onClick = onOpenComments,
-                shape = RoundedCornerShape(12.dp),
-                color = Color.Transparent
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable(onClick = onShare)
+                    .padding(horizontal = 6.dp, vertical = 10.dp)
+                    .testTag("share_post_${post.id}")
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ChatBubbleOutline,
-                        contentDescription = strings.homeComment,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "${post.commentsCount}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Surface(
-                onClick = onShare,
-                shape = RoundedCornerShape(12.dp),
-                color = Color.Transparent
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Share,
-                        contentDescription = strings.homeShare,
-                        tint = CyanAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = strings.homeShare,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CyanAccent,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Outlined.Share,
+                    contentDescription = strings.homeShare,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = strings.homeShare,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
             }
         }
     }

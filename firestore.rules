@@ -301,6 +301,12 @@ service cloud.firestore {
              (!('description' in data) || (data.description is string && data.description.size() <= 1200)) &&
              (!('announcement' in data) || (data.announcement is string && data.announcement.size() <= 600)) &&
              (!('opportunities' in data) || isValidStringList(data.opportunities, 10)) &&
+             (!('partnershipStatus' in data) || data.partnershipStatus in ['LISTED', 'IN_DISCUSSION', 'OFFICIAL_PARTNER']) &&
+             (!('incubatorName' in data) || (data.incubatorName is string && data.incubatorName.size() <= 160)) &&
+             (!('incubatorProgram' in data) || (data.incubatorProgram is string && data.incubatorProgram.size() <= 240)) &&
+             (!('supportedDomains' in data) || isValidStringList(data.supportedDomains, 12)) &&
+             (!('mentorshipAvailable' in data) || data.mentorshipAvailable is bool) &&
+             (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 160)) &&
              data.verified is bool &&
              data.publicListing is bool &&
              (!('followerUids' in data) || isValidStringList(data.followerUids, 100)) &&
@@ -356,6 +362,19 @@ service cloud.firestore {
              (!('institutionName' in data) || (data.institutionName is string && data.institutionName.size() <= 160)) &&
              (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
              data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidContentReport(data) {
+      return data.reporterUid is string && data.reporterUid.size() >= 1 && data.reporterUid.size() <= 128 &&
+             data.targetType in ['POST', 'PROFILE', 'MESSAGE', 'VAULT', 'COMMENT'] &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             (!('targetOwnerUid' in data) || (data.targetOwnerUid is string && data.targetOwnerUid.size() <= 128)) &&
+             data.reason in ['SPAM', 'HARASSMENT', 'INAPPROPRIATE', 'MISINFORMATION', 'IP_INFRINGEMENT', 'OTHER'] &&
+             (!('details' in data) || (data.details is string && data.details.size() <= 500)) &&
+             data.status in ['PENDING', 'REVIEWED', 'RESOLVED', 'DISMISSED'] &&
              (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -493,10 +512,13 @@ service cloud.firestore {
         allow create: if isSignedIn() &&
                          isValidId(userId) &&
                          isValidId(notifId) &&
+                         userId != request.auth.uid &&
+                         !isBlockedEitherWay(request.auth.uid, userId) &&
                          incoming().userId == userId &&
                          incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 140 &&
                          incoming().body is string && incoming().body.size() >= 1 && incoming().body.size() <= 500 &&
                          incoming().type in ['LIKE', 'COMMENT', 'MESSAGE', 'COLLABORATION', 'FOLLOW', 'VAULT'] &&
+                         (!('targetId' in incoming()) || incoming().targetId == '' || isValidId(incoming().targetId)) &&
                          incoming().read == false &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                          incoming().keys().hasAll(['userId', 'title', 'body', 'type', 'read', 'createdAt']) &&
@@ -983,8 +1005,15 @@ service cloud.firestore {
                        isValidId(institutionId) &&
                        incoming().ownerId == request.auth.uid &&
                        incoming().verified == false &&
+                       (!('partnershipStatus' in incoming()) || incoming().partnershipStatus != 'OFFICIAL_PARTNER' || isAdmin()) &&
                        incoming().keys().hasAll(['ownerId', 'name', 'type', 'city', 'country', 'verified', 'publicListing', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['ownerId', 'name', 'nameAr', 'nameFr', 'type', 'city', 'country', 'description', 'announcement', 'opportunities', 'verified', 'publicListing', 'followerUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'ownerId', 'name', 'nameAr', 'nameFr', 'type', 'city', 'country',
+                         'description', 'announcement', 'opportunities',
+                         'partnershipStatus', 'incubatorName', 'incubatorProgram',
+                         'supportedDomains', 'mentorshipAvailable', 'contactEmail',
+                         'verified', 'publicListing', 'followerUids', 'createdAt', 'updatedAt'
+                       ]) &&
                        isValidInstitution(incoming());
       allow update: if isSignedIn() &&
                        isValidId(institutionId) &&
@@ -993,7 +1022,19 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().verified == existing().verified &&
                        (
-                         (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameAr', 'nameFr', 'description', 'announcement', 'opportunities', 'publicListing', 'updatedAt'])) ||
+                         (
+                           (existing().ownerId == request.auth.uid || isAdmin()) &&
+                           (!('partnershipStatus' in incoming()) ||
+                             incoming().partnershipStatus == ('partnershipStatus' in existing() ? existing().partnershipStatus : 'LISTED') ||
+                             incoming().partnershipStatus != 'OFFICIAL_PARTNER' ||
+                             isAdmin()) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'nameAr', 'nameFr', 'description', 'announcement', 'opportunities',
+                             'partnershipStatus', 'incubatorName', 'incubatorProgram',
+                             'supportedDomains', 'mentorshipAvailable', 'contactEmail',
+                             'publicListing', 'updatedAt'
+                           ])
+                         ) ||
                          (
                            existing().publicListing == true &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['followerUids', 'updatedAt']) &&
@@ -1044,12 +1085,74 @@ service cloud.firestore {
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                          incoming().keys().hasAll(['institutionId', 'authorId', 'authorName', 'text', 'createdAt']) &&
                          incoming().keys().hasOnly(['institutionId', 'authorId', 'authorName', 'authorRole', 'text', 'createdAt']);
-        allow delete: if isSignedIn() &&
+                         allow delete: if isSignedIn() &&
                          isValidId(institutionId) &&
                          isValidId(msgId) &&
                          (
                            existing().authorId == request.auth.uid ||
                            get(/databases/$(database)/documents/institutions/$(institutionId)).data.ownerId == request.auth.uid
+                         );
+      }
+
+      match /mentorship_requests/{requestId} {
+        allow get: if isSignedIn() &&
+                      isValidId(institutionId) &&
+                      isValidId(requestId) &&
+                      (
+                        existing().requesterUid == request.auth.uid ||
+                        get(/databases/$(database)/documents/institutions/$(institutionId)).data.ownerId == request.auth.uid ||
+                        isAdmin()
+                      );
+        allow list: if isSignedIn() &&
+                       isValidId(institutionId) &&
+                       (
+                         resource.data.requesterUid == request.auth.uid ||
+                         get(/databases/$(database)/documents/institutions/$(institutionId)).data.ownerId == request.auth.uid ||
+                         isAdmin()
+                       );
+        allow create: if isSignedIn() &&
+                         isValidId(institutionId) &&
+                         isValidId(requestId) &&
+                         exists(/databases/$(database)/documents/institutions/$(institutionId)) &&
+                         incoming().institutionId == institutionId &&
+                         incoming().requesterUid == request.auth.uid &&
+                         incoming().status == 'PENDING' &&
+                         incoming().projectTitle is string && incoming().projectTitle.size() >= 3 && incoming().projectTitle.size() <= 160 &&
+                         incoming().domain is string && incoming().domain.size() >= 2 && incoming().domain.size() <= 80 &&
+                         incoming().summary is string && incoming().summary.size() >= 10 && incoming().summary.size() <= 1200 &&
+                         incoming().requesterName is string && incoming().requesterName.size() >= 1 && incoming().requesterName.size() <= 80 &&
+                         (!('institutionName' in incoming()) || (incoming().institutionName is string && incoming().institutionName.size() <= 160)) &&
+                         (!('requesterUniversity' in incoming()) || (incoming().requesterUniversity is string && incoming().requesterUniversity.size() <= 120)) &&
+                         (!('requesterSpecialization' in incoming()) || (incoming().requesterSpecialization is string && incoming().requesterSpecialization.size() <= 120)) &&
+                         (!('reviewerNotes' in incoming()) || incoming().reviewerNotes == '') &&
+                         (!('reviewedBy' in incoming()) || incoming().reviewedBy == '') &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().keys().hasAll(['institutionId', 'requesterUid', 'requesterName', 'projectTitle', 'domain', 'summary', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly([
+                           'institutionId', 'institutionName', 'requesterUid', 'requesterName',
+                           'requesterUniversity', 'requesterSpecialization', 'projectTitle',
+                           'domain', 'summary', 'status', 'reviewerNotes', 'reviewedBy',
+                           'createdAt', 'updatedAt'
+                         ]);
+        allow update: if isSignedIn() &&
+                         isValidId(institutionId) &&
+                         isValidId(requestId) &&
+                         (
+                           get(/databases/$(database)/documents/institutions/$(institutionId)).data.ownerId == request.auth.uid ||
+                           isAdmin()
+                         ) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewerNotes', 'reviewedBy', 'updatedAt']) &&
+                         incoming().status in ['PENDING', 'UNDER_REVIEW', 'ACCEPTED', 'DECLINED'] &&
+                         (!('reviewerNotes' in incoming()) || (incoming().reviewerNotes is string && incoming().reviewerNotes.size() <= 500)) &&
+                         incoming().reviewedBy == request.auth.uid &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow delete: if isSignedIn() &&
+                         isValidId(institutionId) &&
+                         isValidId(requestId) &&
+                         (
+                           (existing().requesterUid == request.auth.uid && existing().status == 'PENDING') ||
+                           isAdmin()
                          );
       }
     }
@@ -1166,6 +1269,32 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
         allow delete: if isSignedIn() && isValidId(conversationId) && isValidId(callId) && existing().initiatorId == request.auth.uid;
       }
+    }
+
+    // --- 8. CONTENT & USER SAFETY REPORTS ---
+    match /content_reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (existing().reporterUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.reporterUid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       incoming().reporterUid == request.auth.uid &&
+                       (!('targetOwnerUid' in incoming()) || incoming().targetOwnerUid != request.auth.uid) &&
+                       incoming().status == 'PENDING' &&
+                       !('reviewedBy' in incoming()) &&
+                       incoming().keys().hasAll(['reporterUid', 'targetType', 'targetId', 'reason', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['reporterUid', 'targetType', 'targetId', 'targetOwnerUid', 'reason', 'details', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidContentReport(incoming());
+      allow update: if isAdmin() &&
+                       isValidId(reportId) &&
+                       incoming().reporterUid == existing().reporterUid &&
+                       incoming().targetType == existing().targetType &&
+                       incoming().targetId == existing().targetId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().status in ['REVIEWED', 'RESOLVED', 'DISMISSED'] &&
+                       incoming().reviewedBy == request.auth.uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'updatedAt']) &&
+                       isValidContentReport(incoming());
+      allow delete: if isAdmin() && isValidId(reportId);
     }
   }
 }

@@ -3,7 +3,7 @@ package com.example.ui.screens.profile
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,8 +75,12 @@ import com.example.data.model.CommunityPost
 import com.example.data.model.FollowRecord
 import com.example.data.model.ProfileType
 import com.example.data.model.PublicProfile
+import com.example.data.model.ReportReason
+import com.example.data.model.ReportTargetType
 import com.example.data.model.UiState
 import com.example.data.model.VaultProject
+import com.example.ui.components.ContentReportDialog
+import com.example.ui.components.contentReportCopyFor
 import com.example.ui.screens.roleLabel
 import com.example.ui.theme.AvatarBadge
 import com.example.ui.theme.CyanAccent
@@ -107,6 +111,7 @@ fun PublicProfileScreen(
     onStartChat: (PublicProfile) -> Unit,
     onToggleBlock: (PublicProfile, Boolean) -> Unit,
     onToggleMute: (PublicProfile, Boolean) -> Unit,
+    onReportProfile: (PublicProfile, ReportReason, String) -> Unit = { _, _, _ -> },
     onOpenOtherProfile: (String) -> Unit,
     onOpenVaultWithNda: (VaultProject, Boolean) -> Unit,
     onNotifySnackbar: (String) -> Unit
@@ -116,11 +121,13 @@ fun PublicProfileScreen(
     val strings = LocalAppStrings.current
     val currentLanguage = LocalAppLanguage.current
     val extStrings = remember(currentLanguage) { profileExtendedStringsFor(currentLanguage) }
+    val reportCopy = remember(currentLanguage) { contentReportCopyFor(currentLanguage) }
     val context = LocalContext.current
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0=About,1=Activity,2=Followers,3=Following,4=Vault
     var menuExpanded by remember { mutableStateOf(false) }
     var pendingNdaProject by remember { mutableStateOf<VaultProject?>(null) }
+    var profileToReport by remember { mutableStateOf<PublicProfile?>(null) }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -157,9 +164,30 @@ fun PublicProfileScreen(
                                         onToggleMute(loaded, isMuted)
                                     }
                                 )
+                                DropdownMenuItem(
+                                    text = { Text(reportCopy.actionLabel) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        profileToReport = loaded
+                                    }
+                                )
                             }
                         }
                     }
+                }
+            }
+
+            if (profileToReport != null) {
+                item {
+                    val target = profileToReport!!
+                    ContentReportDialog(
+                        targetType = ReportTargetType.PROFILE,
+                        onDismiss = { profileToReport = null },
+                        onSubmit = { reason, details ->
+                            onReportProfile(target, reason, details)
+                            profileToReport = null
+                        }
+                    )
                 }
             }
 
@@ -431,8 +459,7 @@ private fun FollowRecordsList(
                 Surface(
                     onClick = { onOpenProfile(rec.uid) },
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                    color = Color.Transparent,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
                 ) {
                     Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {

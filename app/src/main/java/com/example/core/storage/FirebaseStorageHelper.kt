@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageException
 import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
@@ -36,6 +37,15 @@ data class StorageUploadResult(
     val fileName: String,
     val storagePath: String
 )
+
+data class StorageFolderCleanupResult(
+    val folderPath: String,
+    val deletedCount: Int = 0,
+    val failedItems: List<String> = emptyList(),
+    val listError: String? = null
+) {
+    val isComplete: Boolean get() = listError == null && failedItems.isEmpty()
+}
 
 object FirebaseStorageHelper {
 
@@ -138,6 +148,120 @@ object FirebaseStorageHelper {
         return if (packed == "||") emptyMap() else mapOf("memberUids" to packed)
     }
 
+    fun formatVaultAccessMetadata(
+        ownerUid: String,
+        authorizedViewerUids: List<String>,
+        isPublicReadable: Boolean
+    ): Map<String, String> {
+        val packed = (listOf(ownerUid) + authorizedViewerUids)
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.matches(Regex("^[a-zA-Z0-9_\\-]+$")) }
+            .distinct()
+            .sorted()
+            .take(50)
+            .joinToString(separator = "|", prefix = "|", postfix = "|")
+        val meta = mutableMapOf(
+            "publicReadable" to if (isPublicReadable) "true" else "false"
+        )
+        if (packed != "||") {
+            meta["viewerUids"] = packed
+        }
+        return meta
+    }
+
+    suspend fun updateVaultAttachmentsMetadata(
+        storage: FirebaseStorage,
+        ownerUid: String,
+        attachmentUrls: List<String>,
+        authorizedViewerUids: List<String>,
+        isPublicReadable: Boolean
+    ) {
+        if (ownerUid.isBlank() || attachmentUrls.isEmpty()) return
+        val metadataMap = formatVaultAccessMetadata(
+            ownerUid = ownerUid,
+            authorizedViewerUids = authorizedViewerUids,
+            isPublicReadable = isPublicReadable
+        )
+        val expectedPrefix = "vault_projects/$ownerUid/"
+        val metaBuilder = StorageMetadata.Builder()
+        metadataMap.forEach { (k, v) -> metaBuilder.setCustomMetadata(k, v) }
+        val meta = metaBuilder.build()
+
+        attachmentUrls.forEach { url ->
+            if (!url.startsWith("https://")) return@forEach
+            try {
+                val ref = storage.getReferenceFromUrl(url)
+                if (ref.path.trimStart('/').startsWith(expectedPrefix)) {
+                    ref.updateMetadata(meta).await()
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                // Non-fatal: remote object may already be removed or inaccessible offline.
+            }
+        }
+    }
+
+    suspend fun deleteStorageFolderWithReport(
+        storage: FirebaseStorage,
+        folderPath: String
+    ): StorageFolderCleanupResult {
+        val cleanPath = folderPath.trim().trim('/')
+        if (cleanPath.isBlank() || cleanPath.contains("..")) {
+            return StorageFolderCleanupResult(folderPath = cleanPath, listError = "INVALID_PATH")
+        }
+        var deletedCount = 0
+        val failedItems = mutableListOf<String>()
+        var listError: String? = null
+
+        suspend fun deleteRecursive(path: String) {
+            try {
+                val result = storage.reference.child(path).listAll().await()
+                result.items.forEach { item ->
+                    try {
+                        item.delete().await()
+                        deletedCount += 1
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (e: StorageException) {
+                        if (e.errorCode != StorageException.ERROR_OBJECT_NOT_FOUND) {
+                            failedItems.add(item.path)
+                        }
+                    } catch (_: Exception) {
+                        failedItems.add(item.path)
+                    }
+                }
+                result.prefixes.forEach { subPrefix ->
+                    deleteRecursive(subPrefix.path.trimStart('/'))
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: StorageException) {
+                if (e.errorCode != StorageException.ERROR_OBJECT_NOT_FOUND) {
+                    listError = e.localizedMessage ?: "STORAGE_ERROR_${e.errorCode}"
+                }
+            } catch (e: Exception) {
+                listError = e.localizedMessage ?: e.javaClass.simpleName
+            }
+        }
+
+        deleteRecursive(cleanPath)
+        return StorageFolderCleanupResult(
+            folderPath = cleanPath,
+            deletedCount = deletedCount,
+            failedItems = failedItems,
+            listError = listError
+        )
+    }
+
+    suspend fun deleteStorageFolderSafely(
+        storage: FirebaseStorage,
+        folderPath: String
+    ) {
+        deleteStorageFolderWithReport(storage, folderPath)
+    }
+
     private fun compressImageBytesIfNeeded(
         context: Context,
         uri: Uri,
@@ -160,9 +284,11 @@ object FirebaseStorageHelper {
             }
 
             val decodeOpts = BitmapFactory.Options().apply { inSampleSize = inSample }
-            val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+            val decodedRaw = context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, decodeOpts)
             } ?: return null
+
+            val decoded = applyExifOrientation(context, uri, decodedRaw)
 
             val maxDim = maxOf(decoded.width, decoded.height)
             val scaled = if (maxDim > MAX_IMAGE_DIMENSION_PX) {
@@ -187,10 +313,36 @@ object FirebaseStorageHelper {
             } while (resultBytes.size.toLong() > maxBytes && quality >= 40)
 
             if (scaled !== decoded) scaled.recycle()
+            if (decoded !== decodedRaw) decodedRaw.recycle()
             decoded.recycle()
             resultBytes
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun applyExifOrientation(context: Context, uri: Uri, bitmap: Bitmap): Bitmap {
+        return try {
+            val orientation = context.contentResolver.openInputStream(uri)?.use { stream ->
+                androidx.exifinterface.media.ExifInterface(stream)
+                    .getAttributeInt(
+                        androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION,
+                        androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL
+                    )
+            } ?: return bitmap
+
+            val matrix = android.graphics.Matrix()
+            when (orientation) {
+                androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                androidx.exifinterface.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.preScale(-1f, 1f)
+                androidx.exifinterface.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
+                else -> return bitmap
+            }
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        } catch (_: Exception) {
+            bitmap
         }
     }
 

@@ -458,6 +458,10 @@
     "/conversations/{conversationId}/calls/{callId}": {
       "schema": { "$ref": "#/entities/CallSession" },
       "description": "Live audio/video call signaling sessions inside a conversation"
+    },
+    "/content_reports/{reportId}": {
+      "schema": { "type": "object" },
+      "description": "User-submitted safety reports for posts, profiles, comments, messages, and vault entries"
     }
   }
 }

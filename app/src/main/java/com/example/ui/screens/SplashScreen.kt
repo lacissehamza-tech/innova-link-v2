@@ -1,35 +1,26 @@
 package com.example.ui.screens
 
 import android.util.Log
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,188 +34,213 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.core.i18n.LocalAppStrings
-import com.example.ui.theme.CyanAccent
-import com.example.ui.theme.DarkBackground
-import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.EmeraldBrand
-import com.example.ui.theme.EmeraldBrandLight
-import com.example.ui.theme.InnovaLogoMark
-import kotlinx.coroutines.CancellationException
+import com.example.R
+import com.example.core.config.LocalRemoteUiConfig
+import com.example.core.i18n.AppLanguage
+import com.example.core.i18n.LocalAppLanguage
+import com.example.ui.theme.DeepNavy
+import com.example.ui.theme.ElectricBluePrimary
+import com.example.ui.theme.GlassWhite
+import com.example.ui.theme.GlassWhiteMuted
+import com.example.ui.theme.LuminousOrange
+import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.SpaceBlack
+import com.example.ui.theme.SubtleViolet
 import kotlinx.coroutines.delay
 
-private const val TAG = "SplashScreen"
-private const val SPLASH_WATCHDOG_TIMEOUT_MS = 1600L
+private const val TAG = "EntryScreen"
+private const val ENTRY_SAFETY_TIMEOUT_MS = 1100L
+private const val ENTRY_MIN_DISPLAY_MS = 320L
 
 @Composable
-fun SplashScreen(onFinished: () -> Unit) {
-    val strings = LocalAppStrings.current
+fun SplashScreen(
+    isBootstrapReady: Boolean = true,
+    onFinished: () -> Unit
+) {
+    val language = LocalAppLanguage.current
+    val remoteConfig = LocalRemoteUiConfig.current
     val latestOnFinished by rememberUpdatedState(onFinished)
     var hasFinished by remember { mutableStateOf(false) }
+    var contentVisible by remember { mutableStateOf(false) }
+    val alpha by animateFloatAsState(
+        targetValue = if (contentVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = 260),
+        label = "entry_alpha"
+    )
 
     fun finishOnce(reason: String) {
         if (!hasFinished) {
             hasFinished = true
-            Log.i(TAG, "Splash transition triggered -> $reason")
+            Log.i(TAG, "Entry transition -> $reason")
             latestOnFinished()
         }
     }
 
-    val logoScale = remember { Animatable(0.65f) }
-    val contentAlpha = remember { Animatable(0.15f) }
-    var showSubtitle by remember { mutableStateOf(true) }
-
-    val transition = rememberInfiniteTransition(label = "splash_rings")
-    val ringRotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(12000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "ring_rot"
-    )
-
-    // Independent hard-timeout watchdog guarantees transition even if animations are disabled on Android 14
-    LaunchedEffect(Unit) {
-        delay(SPLASH_WATCHDOG_TIMEOUT_MS)
-        finishOnce("watchdog_timeout")
-    }
-
-    LaunchedEffect(Unit) {
-        try {
-            logoScale.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
-            contentAlpha.animateTo(1f, animationSpec = tween(320, easing = FastOutSlowInEasing))
-            showSubtitle = true
-            delay(550)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            Log.w(TAG, "Splash animation error; proceeding immediately", t)
-        } finally {
-            if (!hasFinished) {
-                finishOnce("animation_completed")
+    val statusText = remember(language, isBootstrapReady, remoteConfig) {
+        if (!isBootstrapReady) {
+            remoteConfig.entryStatusFor(language)
+        } else {
+            when (language) {
+                AppLanguage.AR -> "جاهز للاتصال الآمن..."
+                AppLanguage.FR -> "Prêt pour une connexion sécurisée..."
+                AppLanguage.EN -> "Ready for secure connection..."
             }
         }
     }
 
+    LaunchedEffect(Unit) {
+        contentVisible = true
+        // Safety deadline guarantees the entry screen never blocks startup.
+        delay(ENTRY_SAFETY_TIMEOUT_MS)
+        finishOnce("safety_timeout")
+    }
+
+    LaunchedEffect(isBootstrapReady) {
+        if (isBootstrapReady) {
+            delay(ENTRY_MIN_DISPLAY_MS)
+            finishOnce("bootstrap_ready")
+        }
+    }
+
+    // Continuous borderless cosmic backdrop: Space Black -> Deep Navy with soft ambient light blooms
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(SpaceBlack, DeepNavy, Color(0xFF07132B), SpaceBlack)
+                )
+            )
             .testTag("splash_screen")
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
-            ) { finishOnce("user_tap") }
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(
-                        EmeraldBrand.copy(alpha = 0.26f),
-                        ElectricBlue.copy(alpha = 0.22f),
-                        DarkBackground
-                    )
-                )
-            ),
+            ) { finishOnce("user_tap") },
         contentAlignment = Alignment.Center
     ) {
-        // Sleek orbital rings in Emerald Green & Crystal Blue
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.width * 0.5f, size.height * 0.46f)
-            val baseR = size.minDimension * 0.28f
-            drawCircle(
-                brush = Brush.sweepGradient(
-                    listOf(
-                        EmeraldBrandLight.copy(alpha = 0.34f),
-                        Color.Transparent,
-                        ElectricBlue.copy(alpha = 0.36f),
-                        Color.Transparent
+        // Subtle radial ambient blooms floating behind the emblem
+        Box(
+            modifier = Modifier
+                .size(320.dp)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            ElectricBluePrimary.copy(alpha = 0.20f),
+                            NeonCyan.copy(alpha = 0.08f),
+                            Color.Transparent
+                        )
                     ),
-                    center = center
-                ),
-                radius = baseR,
-                center = center,
-                style = Stroke(width = 1.5.dp.toPx())
-            )
-            drawCircle(
-                color = EmeraldBrand.copy(alpha = 0.20f),
-                radius = baseR * 1.38f,
-                center = center,
-                style = Stroke(width = 1.dp.toPx())
-            )
-            val rad = Math.toRadians(ringRotation.toDouble())
-            val sat = Offset(
-                center.x + (baseR * 1.38f * kotlin.math.cos(rad)).toFloat(),
-                center.y + (baseR * 1.38f * kotlin.math.sin(rad)).toFloat()
-            )
-            drawCircle(
-                color = EmeraldBrandLight.copy(alpha = 0.85f),
-                radius = 4.dp.toPx(),
-                center = sat
-            )
-        }
+                    shape = CircleShape
+                )
+        )
+        Box(
+            modifier = Modifier
+                .size(210.dp)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            SubtleViolet.copy(alpha = 0.10f),
+                            LuminousOrange.copy(alpha = 0.05f),
+                            Color.Transparent
+                        )
+                    ),
+                    shape = CircleShape
+                )
+        )
 
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
             modifier = Modifier
-                .padding(32.dp)
-                .scale(logoScale.value)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 32.dp)
+                .alpha(alpha),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            InnovaLogoMark(
-                size = 188.dp,
-                animatePulse = true,
-                showWordmark = true
+            // Pure floating emblem (NO box, NO border, NO rounded frame)
+            Box(
+                modifier = Modifier.size(104.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(100.dp)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    NeonCyan.copy(alpha = 0.28f),
+                                    ElectricBluePrimary.copy(alpha = 0.10f),
+                                    Color.Transparent
+                                )
+                            ),
+                            shape = CircleShape
+                        )
+                )
+                Image(
+                    painter = painterResource(id = R.drawable.innova_link_fg),
+                    contentDescription = "INNOVA LINK",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(68.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Text(
+                text = buildAnnotatedString {
+                    withStyle(SpanStyle(color = GlassWhite, fontWeight = FontWeight.ExtraBold)) {
+                        append("INNOVA ")
+                    }
+                    withStyle(SpanStyle(color = NeonCyan, fontWeight = FontWeight.ExtraBold)) {
+                        append("LINK")
+                    }
+                },
+                style = MaterialTheme.typography.headlineMedium,
+                letterSpacing = 2.4.sp,
+                textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            AnimatedVisibility(
-                visible = showSubtitle,
-                enter = fadeIn(tween(450)) + slideInVertically(tween(450)) { it / 3 },
-                modifier = Modifier.alpha(contentAlpha.value)
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = GlassWhiteMuted,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(28.dp))
+
+            // Ultra-thin luminous progress line floating directly on space black
+            Box(
+                modifier = Modifier
+                    .width(148.dp)
+                    .height(2.5.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(GlassWhite.copy(alpha = 0.10f))
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = strings.brandTagline,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = EmeraldBrandLight,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = strings.splashSubtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.76f),
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(26.dp))
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .width(136.dp)
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(50)),
-                        color = EmeraldBrandLight,
-                        trackColor = Color.White.copy(alpha = 0.14f)
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .width(if (isBootstrapReady) 148.dp else 92.dp)
+                        .height(2.5.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(ElectricBluePrimary, NeonCyan, LuminousOrange)
+                            )
+                        )
+                )
             }
         }
     }

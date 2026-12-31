@@ -13,7 +13,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,7 +57,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -65,7 +64,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -499,35 +498,35 @@ fun PublishScreen(
             // Shared Core Form Card
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
+                    TextField(
                         value = title,
                         onValueChange = { onDraftChange(it, description, category) },
                         label = { Text(strings.publishFieldTitle) },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        colors = com.example.ui.theme.innovaFloatingFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("publish_title_input")
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
+                    TextField(
                         value = description,
                         onValueChange = { onDraftChange(title, it, category) },
                         label = { Text(strings.publishFieldDescription) },
                         minLines = 4,
                         maxLines = 8,
-                        shape = RoundedCornerShape(16.dp),
+                        colors = com.example.ui.theme.innovaFloatingFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("publish_description_input")
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
+                    TextField(
                         value = category,
                         onValueChange = { onDraftChange(title, description, it) },
                         label = { Text(strings.publishFieldCategory) },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        colors = com.example.ui.theme.innovaFloatingFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -571,11 +570,7 @@ fun PublishScreen(
                                     } else {
                                         vaultMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                     }
-                                },
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isRecordingVaultAudio) RoseError else MaterialTheme.colorScheme.outline
-                                )
+                                }
                             ) {
                                 Icon(
                                     imageVector = if (isRecordingVaultAudio) Icons.Filled.Stop else Icons.Filled.Mic,
@@ -606,8 +601,7 @@ fun PublishScreen(
                                 val isPlayingDraft = playingDraftId == item.id
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.25f))
+                                    color = com.example.ui.theme.DeepNavyMid.copy(alpha = 0.55f)
                                 ) {
                                     Column(
                                         modifier = Modifier
@@ -672,8 +666,7 @@ fun PublishScreen(
                                                                 stopDraftPlayer()
                                                             }
                                                         }
-                                                    },
-                                                    modifier = Modifier.size(34.dp)
+                                                    }
                                                 ) {
                                                     Icon(
                                                         imageVector = if (isPlayingDraft) Icons.Filled.Stop else Icons.Filled.PlayArrow,
@@ -687,8 +680,7 @@ fun PublishScreen(
                                                 onClick = {
                                                     if (isPlayingDraft) stopDraftPlayer()
                                                     attachmentDrafts.remove(item)
-                                                },
-                                                modifier = Modifier.size(34.dp)
+                                                }
                                             ) {
                                                 Icon(Icons.Filled.Close, contentDescription = strings.cancelText, modifier = Modifier.size(16.dp))
                                             }
@@ -727,11 +719,12 @@ fun PublishScreen(
 
                     when (selectedMode) {
                         0 -> {
-                            OutlinedTextField(
+                            TextField(
                                 value = hashtags,
                                 onValueChange = { hashtags = it },
                                 label = { Text(strings.publishFieldHashtags) },
                                 singleLine = true,
+                                colors = com.example.ui.theme.innovaFloatingFieldColors(),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(modifier = Modifier.height(14.dp))
@@ -840,6 +833,8 @@ fun PublishScreen(
                             }
 
                             Spacer(modifier = Modifier.height(12.dp))
+                            com.example.ui.screens.vault.VaultLegalDisclaimerBanner()
+                            Spacer(modifier = Modifier.height(8.dp))
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = AmberWarning.copy(alpha = 0.12f)
@@ -897,19 +892,21 @@ fun PublishScreen(
                         }
 
                         else -> {
-                            OutlinedTextField(
+                            TextField(
                                 value = neededRoles,
                                 onValueChange = { neededRoles = it },
                                 label = { Text(strings.publishNeededRolesHint) },
                                 singleLine = true,
+                                colors = com.example.ui.theme.innovaFloatingFieldColors(),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedTextField(
+                            TextField(
                                 value = neededSkills,
                                 onValueChange = { neededSkills = it },
                                 label = { Text(strings.publishNeededSkillsHint) },
                                 singleLine = true,
+                                colors = com.example.ui.theme.innovaFloatingFieldColors(),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(modifier = Modifier.height(10.dp))
@@ -1181,8 +1178,7 @@ fun VaultCertificateSheet(
                         Spacer(modifier = Modifier.height(10.dp))
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = CyanAccent.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f))
+                            color = CyanAccent.copy(alpha = 0.14f)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -1199,10 +1195,7 @@ fun VaultCertificateSheet(
                                 )
                             }
                         }
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 12.dp),
-                            color = Color.White.copy(alpha = 0.2f)
-                        )
+                        Spacer(modifier = Modifier.height(14.dp))
                         Text(strings.vaultRefLabel, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
                         Text(
                             text = project.referenceCode,
@@ -1225,8 +1218,7 @@ fun VaultCertificateSheet(
                         Spacer(modifier = Modifier.height(4.dp))
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = Color.Black.copy(alpha = 0.32f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                            color = Color.Black.copy(alpha = 0.32f)
                         ) {
                             Text(
                                 text = resolvedHash,
@@ -1244,7 +1236,6 @@ fun VaultCertificateSheet(
                                 copiedJustNow = true
                                 Toast.makeText(context, strings.vaultCopiedToast, Toast.LENGTH_SHORT).show()
                             },
-                            border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.65f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("copy_vault_proof_button")
@@ -1284,8 +1275,7 @@ fun VaultCertificateSheet(
 
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
-                                        color = Color.White.copy(alpha = 0.12f),
-                                        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f))
+                                        color = Color.White.copy(alpha = 0.08f)
                                     ) {
                                         Column(
                                             modifier = Modifier
@@ -1384,8 +1374,7 @@ fun VaultCertificateSheet(
                                                                 } catch (_: ActivityNotFoundException) {
                                                                     Toast.makeText(context, strings.noBrowserError, Toast.LENGTH_SHORT).show()
                                                                 }
-                                                            },
-                                                            modifier = Modifier.size(30.dp)
+                                                            }
                                                         ) {
                                                             Icon(
                                                                 imageVector = Icons.Filled.OpenInNew,
@@ -1516,8 +1505,7 @@ fun VaultCertificateSheet(
                                 approvedViewers.forEach { viewer ->
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
-                                        color = CyanAccent.copy(alpha = 0.1f),
-                                        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.3f))
+                                        color = CyanAccent.copy(alpha = 0.08f)
                                     ) {
                                         Row(
                                             modifier = Modifier
@@ -1582,11 +1570,12 @@ fun VaultCertificateSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            OutlinedTextField(
+                            TextField(
                                 value = customReviewerUid,
                                 onValueChange = { customReviewerUid = it },
                                 label = { Text(strings.vaultAddReviewerUidHint) },
                                 singleLine = true,
+                                colors = com.example.ui.theme.innovaFloatingFieldColors(),
                                 modifier = Modifier.weight(1f)
                             )
                             Button(

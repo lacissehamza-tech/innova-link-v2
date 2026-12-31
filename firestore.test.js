@@ -1292,3 +1292,579 @@ test("Hardening regressions: block SYSTEM notif spoofing, block private follower
     })
   );
 });
+
+test("Phase 2 Content Reports: valid submit, deny unauth/spoof/self-report/fake status, reporter & admin read rules", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const adminDb = testEnv.authenticatedContext("admin_mod_user", { admin: true }).firestore();
+
+  // Unauthenticated cannot submit a report
+  await assertFails(
+    unauthDb.collection("content_reports").doc("rep_unauth").set({
+      reporterUid: ALICE_UID,
+      targetType: "POST",
+      targetId: "post_1",
+      targetOwnerUid: BOB_UID,
+      reason: "SPAM",
+      status: "PENDING",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Cannot spoof reporterUid
+  await assertFails(
+    bobDb.collection("content_reports").doc("rep_spoof").set({
+      reporterUid: ALICE_UID,
+      targetType: "POST",
+      targetId: "post_1",
+      targetOwnerUid: ALICE_UID,
+      reason: "SPAM",
+      status: "PENDING",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Cannot self-report own content
+  await assertFails(
+    aliceDb.collection("content_reports").doc("rep_self").set({
+      reporterUid: ALICE_UID,
+      targetType: "POST",
+      targetId: "post_1",
+      targetOwnerUid: ALICE_UID,
+      reason: "SPAM",
+      status: "PENDING",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Cannot forge RESOLVED status on creation
+  await assertFails(
+    aliceDb.collection("content_reports").doc("rep_status").set({
+      reporterUid: ALICE_UID,
+      targetType: "PROFILE",
+      targetId: BOB_UID,
+      targetOwnerUid: BOB_UID,
+      reason: "HARASSMENT",
+      status: "RESOLVED",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Valid report submission succeeds
+  await assertSucceeds(
+    aliceDb.collection("content_reports").doc("rep_valid_1").set({
+      reporterUid: ALICE_UID,
+      targetType: "POST",
+      targetId: "post_1",
+      targetOwnerUid: BOB_UID,
+      reason: "MISINFORMATION",
+      details: "Contains unverified funding claims.",
+      status: "PENDING",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Reporter can read their own report
+  await assertSucceeds(aliceDb.collection("content_reports").doc("rep_valid_1").get());
+  await assertSucceeds(
+    aliceDb.collection("content_reports").where("reporterUid", "==", ALICE_UID).get()
+  );
+
+  // Reported user (Bob) cannot read or delete Alice's report
+  await assertFails(bobDb.collection("content_reports").doc("rep_valid_1").get());
+  await assertFails(bobDb.collection("content_reports").doc("rep_valid_1").delete());
+
+  // Reporter cannot alter status after submitting
+  await assertFails(
+    aliceDb.collection("content_reports").doc("rep_valid_1").update({
+      status: "RESOLVED",
+      reviewedBy: ALICE_UID,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Admin can read and resolve the report
+  await assertSucceeds(adminDb.collection("content_reports").doc("rep_valid_1").get());
+  await assertSucceeds(
+    adminDb.collection("content_reports").doc("rep_valid_1").update({
+      status: "REVIEWED",
+      reviewedBy: "admin_mod_user",
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test("Phase 1 Notifications: reject self-notifications, blocked senders, and invalid targetId", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  // Valid cross-user notification succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(BOB_UID).collection("notifications").doc("notif_ok_1").set({
+      userId: BOB_UID,
+      title: "Amira Benali",
+      body: "Started following your profile",
+      type: "FOLLOW",
+      targetRoute: "profile",
+      targetId: ALICE_UID,
+      read: false,
+      createdAt: serverTimestamp(),
+    })
+  );
+
+  // Self-notification denied
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("notifications").doc("notif_self_1").set({
+      userId: ALICE_UID,
+      title: "Self",
+      body: "Spam",
+      type: "LIKE",
+      targetRoute: "home",
+      targetId: "post_1",
+      read: false,
+      createdAt: serverTimestamp(),
+    })
+  );
+
+  // Invalid targetId denied
+  await assertFails(
+    aliceDb.collection("users").doc(BOB_UID).collection("notifications").doc("notif_bad_id").set({
+      userId: BOB_UID,
+      title: "Amira",
+      body: "Update",
+      type: "COMMENT",
+      targetRoute: "home",
+      targetId: "../escape/path",
+      read: false,
+      createdAt: serverTimestamp(),
+    })
+  );
+
+  // Blocked user cannot send notifications
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).collection("blocked_users").doc(ALICE_UID).set({
+      blockedUid: ALICE_UID,
+      displayName: "Amira",
+      photoUrl: "",
+      createdAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(BOB_UID).collection("notifications").doc("notif_blocked_1").set({
+      userId: BOB_UID,
+      title: "Amira",
+      body: "Hello",
+      type: "MESSAGE",
+      targetRoute: "messages",
+      targetId: "conv_1",
+      read: false,
+      createdAt: serverTimestamp(),
+    })
+  );
+});
+
+test("Phase 1 Innovation Vault: atomic parent+v1 batch, co-inventor and PUBLIC/PRIVATE/INSTITUTIONAL reads", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieUid = "charlie_oran_03";
+  const charlieDb = testEnv.authenticatedContext(charlieUid).firestore();
+  const validHash = "a".repeat(64);
+  const validHash2 = "b".repeat(64);
+
+  // Owner enables showPublicVault for PUBLIC visibility check
+  await assertSucceeds(
+    aliceDb.collection("public_profiles").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Amira Benali",
+      profileType: "RESEARCHER",
+      university: "Abbas Laghrour University",
+      specialization: "AI",
+      bio: "Researcher",
+      skills: ["Kotlin"],
+      verified: false,
+      discoverable: true,
+      showPublicVault: true,
+      followersCount: 0,
+      followerUids: [],
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Atomic batch creating PUBLIC vault + immutable v1
+  const pubVaultRef = aliceDb.collection("innovation_vault").doc("vault_pub_1");
+  const pubBatch = aliceDb.batch();
+  pubBatch.set(pubVaultRef, {
+    ownerUid: ALICE_UID,
+    ownerName: "Amira Benali",
+    referenceCode: "INN-DZ-2026-PUB001",
+    title: "Solar Irrigation Node",
+    description: "Low-power solar soil telemetry sensor designed for arid groves.",
+    category: "AgriTech",
+    accessLevel: "PUBLIC",
+    sharedInstitutionIds: [],
+    sharedInstitutionNames: [],
+    coInventorUids: [BOB_UID],
+    coInventorNames: ["Bob Algiers"],
+    attachmentNames: [],
+    attachmentUrls: [],
+    attachmentHashes: [],
+    contentHashSha256: validHash,
+    currentVersion: 1,
+    latestVersionHash: validHash,
+    ndaRequired: false,
+    disclaimerAccepted: true,
+    createdAtServer: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  pubBatch.set(pubVaultRef.collection("versions").doc("v1"), {
+    vaultId: "vault_pub_1",
+    versionNumber: 1,
+    title: "Solar Irrigation Node",
+    description: "Low-power solar soil telemetry sensor designed for arid groves.",
+    notes: "Initial registration",
+    attachmentNames: [],
+    attachmentUrls: [],
+    attachmentHashes: [],
+    prevHashSha256: "0".repeat(64),
+    contentHashSha256: validHash,
+    createdAtServer: serverTimestamp(),
+  });
+  await assertSucceeds(pubBatch.commit());
+
+  // Charlie can read PUBLIC vault when owner's showPublicVault == true
+  await assertSucceeds(charlieDb.collection("innovation_vault").doc("vault_pub_1").get());
+  await assertSucceeds(charlieDb.collection("innovation_vault").doc("vault_pub_1").collection("versions").doc("v1").get());
+
+  // Atomic batch creating PRIVATE vault with Bob as co-inventor
+  const privVaultRef = aliceDb.collection("innovation_vault").doc("vault_priv_1");
+  const privBatch = aliceDb.batch();
+  privBatch.set(privVaultRef, {
+    ownerUid: ALICE_UID,
+    ownerName: "Amira Benali",
+    referenceCode: "INN-DZ-2026-PRV001",
+    title: "Private Prototype",
+    description: "Confidential hardware schematics for next-gen water purification.",
+    category: "WaterTech",
+    accessLevel: "PRIVATE",
+    sharedInstitutionIds: [],
+    sharedInstitutionNames: [],
+    coInventorUids: [BOB_UID],
+    coInventorNames: ["Bob Algiers"],
+    attachmentNames: [],
+    attachmentUrls: [],
+    attachmentHashes: [],
+    contentHashSha256: validHash2,
+    currentVersion: 1,
+    latestVersionHash: validHash2,
+    ndaRequired: true,
+    disclaimerAccepted: true,
+    createdAtServer: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  privBatch.set(privVaultRef.collection("versions").doc("v1"), {
+    vaultId: "vault_priv_1",
+    versionNumber: 1,
+    title: "Private Prototype",
+    description: "Confidential hardware schematics for next-gen water purification.",
+    notes: "Initial registration",
+    attachmentNames: [],
+    attachmentUrls: [],
+    attachmentHashes: [],
+    prevHashSha256: "0".repeat(64),
+    contentHashSha256: validHash2,
+    createdAtServer: serverTimestamp(),
+  });
+  await assertSucceeds(privBatch.commit());
+
+  // Co-inventor Bob can read PRIVATE vault; Charlie cannot
+  await assertSucceeds(bobDb.collection("innovation_vault").doc("vault_priv_1").get());
+  await assertFails(charlieDb.collection("innovation_vault").doc("vault_priv_1").get());
+
+  // Owner grants Charlie approved_viewer access -> now Charlie can read
+  await assertSucceeds(
+    aliceDb.collection("innovation_vault").doc("vault_priv_1").collection("approved_viewers").doc(charlieUid).set({
+      viewerUid: charlieUid,
+      viewerName: "Charlie",
+      viewerRole: "REVIEWER",
+      grantedBy: ALICE_UID,
+      grantedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(charlieDb.collection("innovation_vault").doc("vault_priv_1").get());
+
+  // Deleting vault records is forbidden (prior-art policy)
+  await assertFails(aliceDb.collection("innovation_vault").doc("vault_priv_1").delete());
+
+  // Immutable prior version v1 CANNOT be updated or deleted even by owner
+  await assertFails(
+    aliceDb.collection("innovation_vault").doc("vault_priv_1").collection("versions").doc("v1").update({
+      title: "Tampered Title",
+    })
+  );
+  await assertFails(
+    aliceDb.collection("innovation_vault").doc("vault_priv_1").collection("versions").doc("v1").delete()
+  );
+
+  // Creating chained version v2 succeeds
+  await assertSucceeds(
+    aliceDb.collection("innovation_vault").doc("vault_priv_1").collection("versions").doc("v2").set({
+      vaultId: "vault_priv_1",
+      versionNumber: 2,
+      title: "Private Prototype v2",
+      description: "Updated confidential schematics with improved filtration membrane.",
+      notes: "Revision 2",
+      attachmentNames: [],
+      attachmentUrls: [],
+      attachmentHashes: [],
+      prevHashSha256: validHash2,
+      contentHashSha256: "c".repeat(64),
+      createdAtServer: serverTimestamp(),
+    })
+  );
+
+  // INSTITUTIONAL vault denies random unauthorized reader
+  const instVaultRef = aliceDb.collection("innovation_vault").doc("vault_inst_1");
+  const instBatch = aliceDb.batch();
+  instBatch.set(instVaultRef, {
+    ownerUid: ALICE_UID,
+    ownerName: "Amira Benali",
+    referenceCode: "INN-DZ-2026-INS001",
+    title: "University Lab Sensor",
+    description: "Institutional smart lab telemetry hardware shared with Abbas Laghrour University.",
+    category: "IoT",
+    accessLevel: "INSTITUTIONAL",
+    sharedInstitutionIds: ["inst_khenchela_01"],
+    sharedInstitutionNames: ["Abbas Laghrour University"],
+    coInventorUids: [],
+    coInventorNames: [],
+    attachmentNames: [],
+    attachmentUrls: [],
+    attachmentHashes: [],
+    contentHashSha256: "d".repeat(64),
+    currentVersion: 1,
+    latestVersionHash: "d".repeat(64),
+    ndaRequired: true,
+    disclaimerAccepted: true,
+    createdAtServer: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  instBatch.set(instVaultRef.collection("versions").doc("v1"), {
+    vaultId: "vault_inst_1",
+    versionNumber: 1,
+    title: "University Lab Sensor",
+    description: "Institutional smart lab telemetry hardware shared with Abbas Laghrour University.",
+    notes: "Initial registration",
+    attachmentNames: [],
+    attachmentUrls: [],
+    attachmentHashes: [],
+    prevHashSha256: "0".repeat(64),
+    contentHashSha256: "d".repeat(64),
+    createdAtServer: serverTimestamp(),
+  });
+  await assertSucceeds(instBatch.commit());
+  await assertSucceeds(aliceDb.collection("innovation_vault").doc("vault_inst_1").get());
+  await assertFails(charlieDb.collection("innovation_vault").doc("vault_inst_1").get());
+});
+
+test("Phase 3: Institution partnershipStatus anti-escalation & Abbas Laghrour Incubator readiness", async () => {
+  const ADMIN_UID = "admin_algeria_phase3";
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { admin: true }).firestore();
+  const now = new Date(Date.now() - 4000);
+
+  // Non-admin CANNOT create an institution claiming OFFICIAL_PARTNER
+  await assertFails(
+    aliceDb.collection("institutions").doc("univ_fake_partner").set({
+      ownerId: ALICE_UID,
+      name: "Unverified Incubator",
+      type: "INCUBATOR",
+      city: "Khenchela",
+      country: "Algeria",
+      partnershipStatus: "OFFICIAL_PARTNER",
+      verified: false,
+      publicListing: true,
+      followerUids: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Non-admin CAN create an institution with honest IN_DISCUSSION readiness metadata
+  await assertSucceeds(
+    aliceDb.collection("institutions").doc("univ_abbas_laghrour").set({
+      ownerId: ALICE_UID,
+      name: "Abbas Laghrour University, Khenchela",
+      nameAr: "جامعة عباس لغرور خنشلة",
+      nameFr: "Université Abbes Laghrour, Khenchela",
+      type: "UNIVERSITY",
+      city: "Khenchela",
+      country: "Algeria",
+      description: "Public university incubator readiness listing.",
+      partnershipStatus: "IN_DISCUSSION",
+      incubatorName: "حاضنة أعمال جامعة عباس لغرور خنشلة",
+      incubatorProgram: "Startup & Patent Incubation Track",
+      supportedDomains: ["AI", "AgriTech", "FinTech"],
+      mentorshipAvailable: true,
+      contactEmail: "incubateur@univ-khenchela.dz",
+      verified: false,
+      publicListing: true,
+      followerUids: [ALICE_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Owner CANNOT self-promote to OFFICIAL_PARTNER
+  await assertFails(
+    aliceDb.collection("institutions").doc("univ_abbas_laghrour").update({
+      partnershipStatus: "OFFICIAL_PARTNER",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Admin CAN promote to OFFICIAL_PARTNER
+  await assertSucceeds(
+    adminDb.collection("institutions").doc("univ_abbas_laghrour").update({
+      partnershipStatus: "OFFICIAL_PARTNER",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("Phase 3: Mentorship Requests zero-trust isolation, review transitions & cancel-while-pending", async () => {
+  const OWNER_UID = "inst_owner_khenchela";
+  const REQUESTER_UID = ALICE_UID;
+  const OTHER_UID = BOB_UID;
+  const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore();
+  const requesterDb = testEnv.authenticatedContext(REQUESTER_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+  const now = new Date(Date.now() - 5000);
+
+  // Owner creates institution
+  await assertSucceeds(
+    ownerDb.collection("institutions").doc("univ_abbas_laghrour").set({
+      ownerId: OWNER_UID,
+      name: "Abbas Laghrour University, Khenchela",
+      type: "UNIVERSITY",
+      city: "Khenchela",
+      country: "Algeria",
+      partnershipStatus: "IN_DISCUSSION",
+      mentorshipAvailable: true,
+      verified: false,
+      publicListing: true,
+      followerUids: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  const instRef = requesterDb.collection("institutions").doc("univ_abbas_laghrour");
+
+  // Requester submits valid PENDING mentorship request
+  await assertSucceeds(
+    instRef.collection("mentorship_requests").doc("mreq_1").set({
+      institutionId: "univ_abbas_laghrour",
+      institutionName: "Abbas Laghrour University, Khenchela",
+      requesterUid: REQUESTER_UID,
+      requesterName: "Amira Benali",
+      requesterUniversity: "Abbas Laghrour University",
+      requesterSpecialization: "AI & IoT",
+      projectTitle: "Smart Olive Grove Monitor",
+      domain: "AgriTech",
+      summary: "Low-power sensor network for irrigation optimization in Khenchela.",
+      status: "PENDING",
+      reviewerNotes: "",
+      reviewedBy: "",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Requester CANNOT submit directly as ACCEPTED
+  await assertFails(
+    instRef.collection("mentorship_requests").doc("mreq_cheat").set({
+      institutionId: "univ_abbas_laghrour",
+      requesterUid: REQUESTER_UID,
+      requesterName: "Amira Benali",
+      projectTitle: "Cheat Request",
+      domain: "AI",
+      summary: "Trying to skip pending review workflow.",
+      status: "ACCEPTED",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Requester can read/list own requests
+  await assertSucceeds(
+    instRef.collection("mentorship_requests").where("requesterUid", "==", REQUESTER_UID).get()
+  );
+
+  // Third party Bob DENIED reading or listing Alice's mentorship request
+  await assertFails(
+    otherDb.collection("institutions").doc("univ_abbas_laghrour").collection("mentorship_requests").doc("mreq_1").get()
+  );
+  await assertFails(
+    otherDb.collection("institutions").doc("univ_abbas_laghrour").collection("mentorship_requests").get()
+  );
+
+  // Requester CANNOT self-accept
+  await assertFails(
+    instRef.collection("mentorship_requests").doc("mreq_1").update({
+      status: "ACCEPTED",
+      reviewedBy: REQUESTER_UID,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Owner CAN list all requests and transition PENDING -> UNDER_REVIEW -> ACCEPTED
+  await assertSucceeds(
+    ownerDb.collection("institutions").doc("univ_abbas_laghrour").collection("mentorship_requests").get()
+  );
+  await assertSucceeds(
+    ownerDb.collection("institutions").doc("univ_abbas_laghrour").collection("mentorship_requests").doc("mreq_1").update({
+      status: "UNDER_REVIEW",
+      reviewerNotes: "Scheduled for incubator committee review.",
+      reviewedBy: OWNER_UID,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Requester CANNOT delete once status is no longer PENDING
+  await assertFails(instRef.collection("mentorship_requests").doc("mreq_1").delete());
+
+  // Owner approves request
+  await assertSucceeds(
+    ownerDb.collection("institutions").doc("univ_abbas_laghrour").collection("mentorship_requests").doc("mreq_1").update({
+      status: "ACCEPTED",
+      reviewerNotes: "Welcome to the pre-incubation cohort.",
+      reviewedBy: OWNER_UID,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Requester CAN create a second PENDING request and cancel/delete it while still PENDING
+  await assertSucceeds(
+    instRef.collection("mentorship_requests").doc("mreq_cancel").set({
+      institutionId: "univ_abbas_laghrour",
+      requesterUid: REQUESTER_UID,
+      requesterName: "Amira Benali",
+      projectTitle: "Water Telemetry Draft",
+      domain: "CleanTech",
+      summary: "Draft mentorship request that requester will withdraw.",
+      status: "PENDING",
+      reviewerNotes: "",
+      reviewedBy: "",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(instRef.collection("mentorship_requests").doc("mreq_cancel").delete());
+});

@@ -342,7 +342,8 @@ class ProfileSocialRepository(
         target: PublicProfile,
         currentUser: UserAccount?,
         fallbackName: String,
-        fallbackPhoto: String
+        fallbackPhoto: String,
+        followNotificationBody: String = "Started following your profile"
     ): Result<Unit> {
         val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         if (uid == target.userId) return Result.failure(IllegalArgumentException("Cannot follow self"))
@@ -351,25 +352,27 @@ class ProfileSocialRepository(
             val currentlyFollowing = uid in target.followerUids
             val delta = if (currentlyFollowing && target.followersCount > 0L) -1L else if (!currentlyFollowing) 1L else 0L
             val arrayOp = if (currentlyFollowing) FieldValue.arrayRemove(uid) else FieldValue.arrayUnion(uid)
+            val myDisplayName = currentUser?.displayName?.ifBlank { fallbackName } ?: fallbackName.ifBlank { "Innovator" }
 
-            db.collection("public_profiles").document(target.userId)
-                .update(
-                    mapOf(
-                        "followersCount" to FieldValue.increment(delta),
-                        "followerUids" to arrayOp,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
+            val targetPublicRef = db.collection("public_profiles").document(target.userId)
+            val targetFollowerRef = targetPublicRef.collection("followers").document(uid)
+            val myFollowingRef = db.collection("users").document(uid).collection("following").document(target.userId)
+            val myUserRef = db.collection("users").document(uid)
+            val myPublicRef = db.collection("public_profiles").document(uid)
+            val myPublicExists = runCatching { myPublicRef.get().await().exists() }.getOrDefault(false)
+
+            val batch = db.batch()
+            batch.update(
+                targetPublicRef,
+                mapOf(
+                    "followersCount" to FieldValue.increment(delta),
+                    "followerUids" to arrayOp,
+                    "updatedAt" to FieldValue.serverTimestamp()
                 )
-                .await()
-
-            val targetFollowerRef = db.collection("public_profiles").document(target.userId)
-                .collection("followers").document(uid)
-            val myFollowingRef = db.collection("users").document(uid)
-                .collection("following").document(target.userId)
-
+            )
             if (!currentlyFollowing) {
-                val myDisplayName = currentUser?.displayName?.ifBlank { fallbackName } ?: fallbackName.ifBlank { "Innovator" }
-                targetFollowerRef.set(
+                batch.set(
+                    targetFollowerRef,
                     mapOf(
                         "uid" to uid,
                         "displayName" to myDisplayName.take(80),
@@ -379,8 +382,9 @@ class ProfileSocialRepository(
                         "verified" to (currentUser?.verificationStatus == "VERIFIED"),
                         "createdAt" to FieldValue.serverTimestamp()
                     )
-                ).await()
-                myFollowingRef.set(
+                )
+                batch.set(
+                    myFollowingRef,
                     mapOf(
                         "uid" to target.userId,
                         "displayName" to target.displayName.ifBlank { "Innovator" }.take(80),
@@ -390,38 +394,33 @@ class ProfileSocialRepository(
                         "verified" to target.verified,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
-                ).await()
-
+                )
                 val nextFollowingCount = ((currentUser?.followingCount ?: 0L) + 1L).coerceAtMost(1000000L)
-                runCatching {
-                    db.collection("users").document(uid)
-                        .update(mapOf("followingCount" to nextFollowingCount, "updatedAt" to FieldValue.serverTimestamp()))
-                        .await()
-                    db.collection("public_profiles").document(uid)
-                        .update(mapOf("followingCount" to nextFollowingCount, "updatedAt" to FieldValue.serverTimestamp()))
-                        .await()
+                batch.update(myUserRef, mapOf("followingCount" to nextFollowingCount, "updatedAt" to FieldValue.serverTimestamp()))
+                if (myPublicExists) {
+                    batch.update(myPublicRef, mapOf("followingCount" to nextFollowingCount, "updatedAt" to FieldValue.serverTimestamp()))
                 }
+            } else {
+                batch.delete(targetFollowerRef)
+                batch.delete(myFollowingRef)
+                val nextFollowingCount = ((currentUser?.followingCount ?: 0L) - 1L).coerceAtLeast(0L)
+                batch.update(myUserRef, mapOf("followingCount" to nextFollowingCount, "updatedAt" to FieldValue.serverTimestamp()))
+                if (myPublicExists) {
+                    batch.update(myPublicRef, mapOf("followingCount" to nextFollowingCount, "updatedAt" to FieldValue.serverTimestamp()))
+                }
+            }
+            batch.commit().await()
+
+            if (!currentlyFollowing) {
                 runCatching {
                     createCloudNotification(
                         targetUid = target.userId,
                         title = myDisplayName,
-                        body = "Started following your profile",
+                        body = followNotificationBody,
                         type = "FOLLOW",
                         targetRoute = "profile",
                         targetId = uid
                     )
-                }
-            } else {
-                targetFollowerRef.delete().await()
-                myFollowingRef.delete().await()
-                val nextFollowingCount = ((currentUser?.followingCount ?: 0L) - 1L).coerceAtLeast(0L)
-                runCatching {
-                    db.collection("users").document(uid)
-                        .update(mapOf("followingCount" to nextFollowingCount, "updatedAt" to FieldValue.serverTimestamp()))
-                        .await()
-                    db.collection("public_profiles").document(uid)
-                        .update(mapOf("followingCount" to nextFollowingCount, "updatedAt" to FieldValue.serverTimestamp()))
-                        .await()
                 }
             }
             Result.success(Unit)
@@ -668,7 +667,8 @@ class ProfileSocialRepository(
         collabId: String,
         applicantUid: String,
         projectTitle: String,
-        status: String
+        status: String,
+        notificationBody: String? = null
     ): Result<Unit> {
         requireUid()
         val normalized = if (status == "ACCEPTED") "ACCEPTED" else "REJECTED"
@@ -687,7 +687,7 @@ class ProfileSocialRepository(
                 createCloudNotification(
                     targetUid = applicantUid,
                     title = projectTitle.ifBlank { "Collaboration" },
-                    body = "Application status: $normalized",
+                    body = notificationBody?.takeIf { it.isNotBlank() } ?: "Application status: $normalized",
                     type = "COLLABORATION",
                     targetRoute = "explore",
                     targetId = collabId

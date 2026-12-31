@@ -1,14 +1,11 @@
 package com.example.ui.screens
 
-import android.net.Uri
-import android.util.Log
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -91,11 +88,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import android.net.Uri
+import android.util.Log
+import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.example.R
 import com.example.core.i18n.AppStrings
@@ -111,6 +110,7 @@ import com.example.data.local.AppPreferences
 import com.example.data.local.InnovaDatabase
 import com.example.data.local.PreferencesManager
 import com.example.data.model.NotificationDeepLink
+import com.example.data.model.ReportTargetType
 import com.example.data.model.ThemeMode
 import com.example.data.model.UiState
 import com.example.data.model.VaultProject
@@ -123,12 +123,16 @@ import com.example.ui.components.Hub3DCarouselOverlay
 import com.example.ui.components.HubMenuDestination
 import com.example.ui.components.HubMenuPalette
 import com.example.ui.components.SignatureHubButton
+import com.example.ui.components.contentReportCopyFor
 import com.example.ui.screens.profile.PublicProfileScreen
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DarkSurface
+import com.example.ui.theme.DeepBluePrimary
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ErrorStateBanner
+import com.example.ui.theme.SkyCyanLight
+import com.example.ui.theme.TurquoiseLight
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GradientActionButton
 import com.example.ui.theme.InnovaAmbientBackdrop
@@ -137,8 +141,14 @@ import com.example.ui.theme.InnovaLinkTheme
 import com.example.ui.theme.InnovaLogoMark
 import com.example.ui.theme.LightSurface
 import com.example.ui.theme.LocalIsDarkTheme
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.imePadding
+import com.example.core.config.RemoteUiConfigRepository
+import com.example.data.sync.OutboxSyncScheduler
 import com.example.ui.theme.OfflineStatusBanner
 import com.example.ui.theme.RoseError
+import com.example.ui.theme.SyncChipStatus
+import com.example.ui.theme.SyncStatusChip
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.ProvisioningState
 import com.google.firebase.auth.FirebaseAuth
@@ -241,16 +251,22 @@ fun InnovaLinkRootApp(
         }
     }
 
+    val remoteUiConfig = remember(context) {
+        RemoteUiConfigRepository.loadCachedOrFallback(context.applicationContext)
+    }
+
     InnovaLinkTheme(
         darkTheme = darkTheme,
-        language = prefs.language
+        language = prefs.language,
+        remoteUiConfig = remoteUiConfig
     ) {
         if (showSplash) {
             SplashScreen(
+                isBootstrapReady = healthState.isFirebaseReady || !isOnline || !healthState.errorMessage.isNullOrBlank(),
                 onFinished = {
                     Log.i(
                         TAG,
-                        "Splash finished -> firebaseReady=${healthState.isFirebaseReady}, hasUser=${currentUser != null}, online=$isOnline"
+                        "Entry finished -> firebaseReady=${healthState.isFirebaseReady}, hasUser=${currentUser != null}, online=$isOnline"
                     )
                     showSplash = false
                 }
@@ -331,7 +347,7 @@ fun InnovaLinkRootApp(
                             firebaseUser = user,
                             onUnlocked = { biometricUnlocked = true },
                             onSignOutSwitchAccount = {
-                                rootScope.launch { preferencesManager.clearPendingRegistrationSetup() }
+                                rootScope.launch { preferencesManager.clearSessionScopedPreferences() }
                                 isAuthCompleting = false
                                 pendingVerificationMsg = null
                                 biometricUnlocked = false
@@ -384,7 +400,7 @@ fun InnovaLinkRootApp(
                                 onConsumeInitialStatusMessage = { pendingVerificationMsg = null },
                                 onConsumeDeepLink = onConsumeDeepLink,
                                 onSignedOut = {
-                                    rootScope.launch { preferencesManager.clearPendingRegistrationSetup() }
+                                    rootScope.launch { preferencesManager.clearSessionScopedPreferences() }
                                     isAuthCompleting = false
                                     pendingVerificationMsg = null
                                     biometricUnlocked = false
@@ -568,7 +584,10 @@ private fun AuthenticatedInnovaShell(
                     notificationDao = localDb.notificationDao(),
                     auth = FirebaseBootstrap.safeFirebaseAuth(),
                     storage = FirebaseBootstrap.safeStorage(),
-                    functions = FirebaseBootstrap.safeFunctions()
+                    functions = FirebaseBootstrap.safeFunctions(),
+                    userProfileDao = localDb.userProfileDao(),
+                    postDao = localDb.postDao(),
+                    outboxDao = localDb.outboxDao()
                 )
                 MainViewModel(
                     repository = repository,
@@ -622,6 +641,7 @@ private fun AuthenticatedInnovaShell(
     val selectedProfilePublicVaults by mainViewModel.selectedProfilePublicVaults.collectAsStateWithLifecycle()
     val selectedCollabApplicants by mainViewModel.selectedCollabApplicants.collectAsStateWithLifecycle()
     val selectedInstitutionDiscussions by mainViewModel.selectedInstitutionDiscussions.collectAsStateWithLifecycle()
+    val selectedInstitutionMentorshipRequests by mainViewModel.selectedInstitutionMentorshipRequests.collectAsStateWithLifecycle()
     val provisioningState by mainViewModel.provisioningState.collectAsStateWithLifecycle()
 
     LaunchedEffect(initialStatusMessage) {
@@ -732,8 +752,34 @@ private fun AuthenticatedInnovaShell(
         }
     }
 
+    LaunchedEffect(isOnline) {
+        if (isOnline) {
+            OutboxSyncScheduler.enqueue(context)
+        }
+    }
+
+    BackHandler(enabled = showHubMenu || showAiSheet || publicNdaVaultProject != null || currentRoute != Routes.HOME) {
+        when {
+            showHubMenu -> showHubMenu = false
+            showAiSheet -> showAiSheet = false
+            publicNdaVaultProject != null -> {
+                mainViewModel.selectVaultForReviewers(null)
+                publicNdaVaultProject = null
+            }
+            currentRoute == Routes.PUBLIC_PROFILE -> navController.popBackStack()
+            currentRoute != Routes.HOME -> navigateToTab(Routes.HOME)
+        }
+    }
+
+    val currentSyncChipStatus = when {
+        !isOnline -> SyncChipStatus.OFFLINE_CACHE
+        provisioningState is ProvisioningState.Loading -> SyncChipStatus.SYNCING
+        provisioningState is ProvisioningState.Error -> SyncChipStatus.OFFLINE_CACHE
+        else -> SyncChipStatus.SYNCED
+    }
+
     InnovaAmbientBackdrop {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize().imePadding()) {
             val useRail = maxWidth >= 680.dp
 
             Scaffold(
@@ -745,27 +791,16 @@ private fun AuthenticatedInnovaShell(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .windowInsetsPadding(WindowInsets.navigationBars)
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .shadow(
-                                        elevation = 16.dp,
-                                        shape = RoundedCornerShape(26.dp),
-                                        ambientColor = ElectricBlue.copy(alpha = 0.25f),
-                                        spotColor = CyanAccent.copy(alpha = 0.25f)
-                                    ),
-                                shape = RoundedCornerShape(26.dp),
-                                color = if (isDark) DarkSurface.copy(alpha = 0.92f) else LightSurface.copy(alpha = 0.94f),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isDark) InnovaGradients.GlassBorderDark else InnovaGradients.GlassBorderLight
+                                .background(
+                                    if (isDark) InnovaGradients.FloatingBottomBar
+                                    else InnovaGradients.FloatingBottomBarLight
                                 )
-                            ) {
+                                .windowInsetsPadding(WindowInsets.navigationBars)
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
                                 NavigationBar(
                                     containerColor = Color.Transparent,
                                     windowInsets = WindowInsets(0, 0, 0, 0),
@@ -774,7 +809,7 @@ private fun AuthenticatedInnovaShell(
                                     mainDestinations.forEach { dest ->
                                         val selected = currentRoute == dest.route
                                         val iconScale by animateFloatAsState(
-                                            targetValue = if (selected) 1.18f else 1f,
+                                            targetValue = if (selected) 1.16f else 1f,
                                             animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                                             label = "nav_icon_scale"
                                         )
@@ -783,18 +818,22 @@ private fun AuthenticatedInnovaShell(
                                             selected = selected,
                                             onClick = { navigateToTab(dest.route) },
                                             colors = NavigationBarItemDefaults.colors(
-                                                selectedIconColor = if (isPublish) Color.White else CyanAccent,
-                                                selectedTextColor = if (isDark) Color.White else ElectricBlue,
-                                                indicatorColor = ElectricBlue.copy(alpha = if (isPublish) 0.85f else 0.18f),
-                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                selectedIconColor = if (isPublish) (if (isDark) com.example.ui.theme.SpaceBlack else Color.White) else if (isDark) com.example.ui.theme.NeonCyan else MaterialTheme.colorScheme.primary,
+                                                selectedTextColor = if (isDark) com.example.ui.theme.NeonCyan else MaterialTheme.colorScheme.primary,
+                                                indicatorColor = if (isPublish) (if (isDark) com.example.ui.theme.NeonCyan else MaterialTheme.colorScheme.primary) else Color.Transparent,
+                                                unselectedIconColor = if (isDark) com.example.ui.theme.GlassWhiteMuted else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = if (isDark) com.example.ui.theme.GlassWhiteMuted else MaterialTheme.colorScheme.onSurfaceVariant
                                             ),
                                             icon = {
                                                 if (dest.route == Routes.MESSAGES && activeConversationsCount > 0 && !selected) {
                                                     BadgedBox(
                                                         badge = {
-                                                            Badge(containerColor = CyanAccent) {
-                                                                Text(activeConversationsCount.toString())
+                                                            Badge(containerColor = com.example.ui.theme.LuminousOrange) {
+                                                                Text(
+                                                                    activeConversationsCount.toString(),
+                                                                    color = if (isDark) com.example.ui.theme.SpaceBlack else Color.White,
+                                                                    fontWeight = FontWeight.Bold
+                                                                )
                                                             }
                                                         }
                                                     ) {
@@ -808,14 +847,19 @@ private fun AuthenticatedInnovaShell(
                                                     Box(
                                                         modifier = Modifier
                                                             .size(32.dp)
-                                                            .clip(RoundedCornerShape(10.dp))
-                                                            .background(InnovaGradients.PrimaryVivid),
+                                                            .clip(RoundedCornerShape(50))
+                                                            .background(
+                                                                if (isDark) InnovaGradients.Primary
+                                                                else androidx.compose.ui.graphics.Brush.linearGradient(
+                                                                    listOf(Color(0xFF1E6FD9), Color(0xFF4295F5))
+                                                                )
+                                                            ),
                                                         contentAlignment = Alignment.Center
                                                     ) {
                                                         Icon(
                                                             imageVector = dest.selectedIcon,
                                                             contentDescription = dest.label(strings),
-                                                            tint = Color.White,
+                                                            tint = if (isDark) com.example.ui.theme.SpaceBlack else Color.White,
                                                             modifier = Modifier.scale(iconScale)
                                                         )
                                                     }
@@ -859,12 +903,12 @@ private fun AuthenticatedInnovaShell(
                 ) {
                     if (useRail) {
                         NavigationRail(
-                            containerColor = if (isDark) DarkSurface.copy(alpha = 0.88f) else LightSurface.copy(alpha = 0.90f)
+                            containerColor = Color.Transparent
                         ) {
                             mainDestinations.forEach { dest ->
                                 val selected = currentRoute == dest.route
                                 val iconScale by animateFloatAsState(
-                                    targetValue = if (selected) 1.18f else 1f,
+                                    targetValue = if (selected) 1.16f else 1f,
                                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                                     label = "rail_icon_scale"
                                 )
@@ -872,8 +916,11 @@ private fun AuthenticatedInnovaShell(
                                     selected = selected,
                                     onClick = { navigateToTab(dest.route) },
                                     colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = CyanAccent,
-                                        indicatorColor = ElectricBlue.copy(alpha = 0.22f)
+                                        selectedIconColor = if (isDark) com.example.ui.theme.NeonCyan else DeepBluePrimary,
+                                        selectedTextColor = if (isDark) com.example.ui.theme.NeonCyan else DeepBluePrimary,
+                                        indicatorColor = Color.Transparent,
+                                        unselectedIconColor = if (isDark) com.example.ui.theme.GlassWhiteMuted else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = if (isDark) com.example.ui.theme.GlassWhiteMuted else MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
                                     icon = {
                                         Icon(
@@ -909,16 +956,13 @@ private fun AuthenticatedInnovaShell(
                             )
                         }
                         if (isEmailPasswordUser && !isEmailVerified && !verifyBannerDismissed) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = AmberWarning.copy(alpha = 0.14f),
-                                border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.45f)),
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 6.dp)
                                     .testTag("email_verification_banner")
                             ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
+                                Column(modifier = Modifier.padding(vertical = 6.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -982,36 +1026,21 @@ private fun AuthenticatedInnovaShell(
                         }
                         val provError = provisioningState as? ProvisioningState.Error
                         if (provError != null) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = RoseError.copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, RoseError.copy(alpha = 0.4f)),
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                                    .testTag("provisioning_error_banner")
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.End
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = authStrings.provisioningErrorTitle,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = provError.message,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Button(
-                                        onClick = mainViewModel::retryProvisioning,
-                                        modifier = Modifier.testTag("retry_provisioning_button")
-                                    ) {
-                                        Text(authStrings.provisioningRetryButton)
-                                    }
-                                }
+                                SyncStatusChip(
+                                    status = SyncChipStatus.OFFLINE_CACHE,
+                                    customLabel = provError.message,
+                                    onRetry = {
+                                        OutboxSyncScheduler.enqueue(context)
+                                        mainViewModel.retryProvisioning()
+                                    },
+                                    modifier = Modifier.testTag("provisioning_error_banner")
+                                )
                             }
                         }
                         Box(modifier = Modifier.weight(1f)) {
@@ -1022,6 +1051,15 @@ private fun AuthenticatedInnovaShell(
                                 exitTransition = { fadeOut(tween(180)) }
                             ) {
                                 composable(Routes.HOME) {
+                                    val openCollabsCount = (collaborationsState as? UiState.Success)?.data
+                                        ?.count { it.status.equals("OPEN", ignoreCase = true) } ?: 0
+                                    val savedPostIds by remember(uid) {
+                                        preferencesManager.savedPostIdsFlow(uid)
+                                    }.collectAsStateWithLifecycle(initialValue = emptySet())
+                                    val homeCopy = remember(preferences.language) {
+                                        com.example.ui.screens.home.homeCopyFor(preferences.language)
+                                    }
+
                                     HomeScreen(
                                         currentUserId = uid,
                                         userAccountState = userAccountState,
@@ -1030,6 +1068,9 @@ private fun AuthenticatedInnovaShell(
                                         notifications = notifications,
                                         vaultCount = vaultCount,
                                         institutionsCount = institutionsCount,
+                                        openCollaborationsCount = openCollabsCount,
+                                        isOnline = isOnline,
+                                        savedPostIds = savedPostIds,
                                         blockedUids = blockedUids,
                                         mutedUids = mutedUids,
                                         postsLimit = postsLimit,
@@ -1039,12 +1080,42 @@ private fun AuthenticatedInnovaShell(
                                             publishModeTrigger += 1
                                             navigateToTab(Routes.PUBLISH)
                                         },
+                                        onOpenComposer = {
+                                            publishInitialMode = 0
+                                            publishModeTrigger += 1
+                                            navigateToTab(Routes.PUBLISH)
+                                        },
                                         onOpenAiAssistant = {
                                             aiInitialDraft = "$draftTitle\n$draftDescription".trim()
                                             showAiSheet = true
                                         },
                                         onOpenCampus = {
                                             exploreInitialTab = 3
+                                            exploreTabTrigger += 1
+                                            navigateToTab(Routes.EXPLORE)
+                                        },
+                                        onOpenCampusWithQuery = { query ->
+                                            exploreSearchQuery = query
+                                            exploreSearchTrigger += 1
+                                            exploreInitialTab = 3
+                                            exploreTabTrigger += 1
+                                            navigateToTab(Routes.EXPLORE)
+                                        },
+                                        onOpenSearch = {
+                                            exploreInitialTab = 0
+                                            exploreTabTrigger += 1
+                                            navigateToTab(Routes.EXPLORE)
+                                        },
+                                        onOpenProfileTab = {
+                                            navigateToTab(Routes.PROFILE)
+                                        },
+                                        onOpenOpportunities = {
+                                            exploreInitialTab = 2
+                                            exploreTabTrigger += 1
+                                            navigateToTab(Routes.EXPLORE)
+                                        },
+                                        onOpenProjects = {
+                                            exploreInitialTab = 0
                                             exploreTabTrigger += 1
                                             navigateToTab(Routes.EXPLORE)
                                         },
@@ -1071,12 +1142,39 @@ private fun AuthenticatedInnovaShell(
                                             }
                                         },
                                         onToggleLike = mainViewModel::toggleLikePost,
+                                        onToggleSavePost = { post ->
+                                            scope.launch {
+                                                val saved = preferencesManager.toggleSavedPost(uid, post.id)
+                                                snackbarHostState.showSnackbar(
+                                                    if (saved) homeCopy.postSavedToast else homeCopy.postUnsavedToast
+                                                )
+                                            }
+                                        },
                                         onSelectPostForComments = mainViewModel::selectPostForComments,
                                         onAddComment = mainViewModel::addComment,
                                         onUpdatePost = mainViewModel::updatePost,
                                         onDeletePost = mainViewModel::deletePost,
+                                        onReportPost = { post, reason, details ->
+                                            val copy = contentReportCopyFor(preferences.language)
+                                            mainViewModel.submitContentReport(
+                                                context = context,
+                                                targetType = ReportTargetType.POST,
+                                                targetId = post.id,
+                                                targetOwnerUid = post.authorId,
+                                                reason = reason,
+                                                details = details,
+                                                successMessage = copy.submittedMessage,
+                                                queuedOfflineMessage = copy.queuedOfflineMessage,
+                                                errorMessage = copy.errorMessage
+                                            )
+                                        },
                                         onMarkNotificationsRead = mainViewModel::markNotificationsRead,
                                         onSeedEcosystem = mainViewModel::seedUniversityEcosystem,
+                                        onRetryFeed = {
+                                            OutboxSyncScheduler.enqueue(context)
+                                            mainViewModel.refreshAllStreams()
+                                        },
+                                        syncChipStatus = currentSyncChipStatus,
                                         onNotifySnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                                     )
                                 }
@@ -1096,6 +1194,10 @@ private fun AuthenticatedInnovaShell(
                                         institutionsState = institutionsState,
                                         selectedCollabApplicants = selectedCollabApplicants,
                                         selectedInstitutionDiscussions = selectedInstitutionDiscussions,
+                                        selectedInstitutionMentorshipRequests = selectedInstitutionMentorshipRequests,
+                                        isAdmin = isAdmin,
+                                        defaultUserUniversity = (userAccountState as? UiState.Success)?.data?.university.orEmpty(),
+                                        defaultUserSpecialization = (userAccountState as? UiState.Success)?.data?.specialization.orEmpty(),
                                         onOpenProfile = ::openPublicProfile,
                                         onOpenHashtag = ::openHashtagSearch,
                                         onToggleFollowProfile = mainViewModel::toggleFollowProfile,
@@ -1105,6 +1207,9 @@ private fun AuthenticatedInnovaShell(
                                         onSelectInstitutionForDiscussion = mainViewModel::selectInstitutionForDiscussion,
                                         onPostInstitutionDiscussion = mainViewModel::postInstitutionDiscussion,
                                         onDeleteInstitutionDiscussion = mainViewModel::deleteInstitutionDiscussion,
+                                        onSubmitMentorshipRequest = mainViewModel::submitMentorshipRequest,
+                                        onReviewMentorshipRequest = mainViewModel::reviewMentorshipRequest,
+                                        onCancelMentorshipRequest = mainViewModel::cancelMentorshipRequest,
                                         onToggleFollowInstitution = mainViewModel::toggleFollowInstitution,
                                         onStartChatWithProfile = { profile ->
                                             if (!profile.allowMessages) {
@@ -1126,6 +1231,7 @@ private fun AuthenticatedInnovaShell(
                                         onUpdatePost = mainViewModel::updatePost,
                                         onDeletePost = mainViewModel::deletePost,
                                         onSeedEcosystem = mainViewModel::seedUniversityEcosystem,
+                                        onRetrySync = mainViewModel::refreshAllStreams,
                                         onNotifySnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                                     )
                                 }
@@ -1264,6 +1370,10 @@ private fun AuthenticatedInnovaShell(
                                                 onResult(verified, res.exceptionOrNull()?.localizedMessage)
                                             }
                                         },
+                                        onRetrySync = {
+                                            OutboxSyncScheduler.enqueue(context)
+                                            mainViewModel.retryProvisioning()
+                                        },
                                         onSignedOut = onSignedOut,
                                         onNotifySnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                                     )
@@ -1305,6 +1415,20 @@ private fun AuthenticatedInnovaShell(
                                         onToggleMute = { profile, currentlyMuted ->
                                             if (currentlyMuted) mainViewModel.unmuteUser(profile.userId)
                                             else mainViewModel.muteUser(profile.userId, profile.displayName, profile.photoUrl)
+                                        },
+                                        onReportProfile = { profile, reason, details ->
+                                            val copy = contentReportCopyFor(preferences.language)
+                                            mainViewModel.submitContentReport(
+                                                context = context,
+                                                targetType = ReportTargetType.PROFILE,
+                                                targetId = profile.userId,
+                                                targetOwnerUid = profile.userId,
+                                                reason = reason,
+                                                details = details,
+                                                successMessage = copy.submittedMessage,
+                                                queuedOfflineMessage = copy.queuedOfflineMessage,
+                                                errorMessage = copy.errorMessage
+                                            )
                                         },
                                         onOpenOtherProfile = ::openPublicProfile,
                                         onOpenVaultWithNda = { proj, ndaAccepted ->

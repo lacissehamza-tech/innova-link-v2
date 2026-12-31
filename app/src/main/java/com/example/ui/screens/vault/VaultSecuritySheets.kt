@@ -1,7 +1,7 @@
 package com.example.ui.screens.vault
 
 import android.content.Context
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircleOutline
+import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.QrCode2
@@ -23,7 +24,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,7 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.core.i18n.AppStrings
+import com.example.core.i18n.LocalAppLanguage
 import com.example.core.i18n.ProfileExtendedStrings
+import com.example.core.i18n.phase3StringsFor
 import com.example.core.security.HashUtils
 import com.example.core.security.QrCodeGenerator
 import com.example.core.security.VaultCertificatePdfGenerator
@@ -45,6 +48,7 @@ import com.example.data.model.UiState
 import com.example.data.model.VaultAuditLog
 import com.example.data.model.VaultProject
 import com.example.data.model.VaultVersion
+import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DeepViolet
 import com.example.ui.theme.ElectricBlue
@@ -52,6 +56,45 @@ import com.example.ui.theme.GlassCard
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.QrMatrixCanvas
 import com.example.ui.theme.StatusPill
+
+@Composable
+fun VaultLegalDisclaimerBanner(
+    modifier: Modifier = Modifier
+) {
+    val language = LocalAppLanguage.current
+    val p3 = remember(language) { phase3StringsFor(language) }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = AmberWarning.copy(alpha = 0.14f),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Gavel,
+                contentDescription = p3.vaultLegalWarningTitle,
+                tint = AmberWarning,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = p3.vaultLegalWarningTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = AmberWarning
+                )
+                Text(
+                    text = p3.vaultLegalWarningBody,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun VaultQrAndPdfCard(
@@ -113,6 +156,8 @@ fun VaultQrAndPdfCard(
                 }
             }
         }
+        Spacer(modifier = Modifier.height(10.dp))
+        VaultLegalDisclaimerBanner()
     }
 }
 
@@ -153,8 +198,7 @@ fun VaultVersionChainCard(
             versions.forEach { ver ->
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.22f)),
+                    color = com.example.ui.theme.DeepNavyMid.copy(alpha = 0.45f),
                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
@@ -195,9 +239,10 @@ fun VaultVersionChainCard(
             title = { Text(extStrings.vaultAddVersionButton, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = newTitle, onValueChange = { newTitle = it }, label = { Text(strings.publishFieldTitle) }, singleLine = true)
-                    OutlinedTextField(value = newDesc, onValueChange = { newDesc = it }, label = { Text(strings.publishFieldDescription) }, minLines = 2)
-                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(extStrings.vaultVersionNotesHint) }, minLines = 2)
+                    TextField(value = newTitle, onValueChange = { newTitle = it }, label = { Text(strings.publishFieldTitle) }, singleLine = true, colors = com.example.ui.theme.innovaFloatingFieldColors())
+                    TextField(value = newDesc, onValueChange = { newDesc = it }, label = { Text(strings.publishFieldDescription) }, minLines = 2, colors = com.example.ui.theme.innovaFloatingFieldColors())
+                    TextField(value = notes, onValueChange = { notes = it }, label = { Text(extStrings.vaultVersionNotesHint) }, minLines = 2, colors = com.example.ui.theme.innovaFloatingFieldColors())
+                    VaultLegalDisclaimerBanner()
                 }
             },
             confirmButton = {

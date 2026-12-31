@@ -16,6 +16,13 @@ import com.example.core.storage.StorageUploadResult
 import com.example.data.local.AppPreferences
 import com.example.data.local.NotificationDao
 import com.example.data.local.NotificationEntity
+import com.example.data.local.OutboxDao
+import com.example.data.local.OutboxEntity
+import com.example.data.local.PostDao
+import com.example.data.local.PostEntity
+import com.example.data.local.SyncState
+import com.example.data.local.UserProfileDao
+import com.example.data.local.UserProfileEntity
 import com.example.data.local.VaultReceiptDao
 import com.example.data.local.VaultReceiptEntity
 import com.example.data.model.AccessLevel
@@ -28,26 +35,34 @@ import com.example.data.model.ChatMessage
 import com.example.data.model.CollabStatus
 import com.example.data.model.CollaborationRequest
 import com.example.data.model.CommunityPost
+import com.example.data.model.ContentReport
 import com.example.data.model.Conversation
 import com.example.data.model.Institution
 import com.example.data.model.InstitutionType
+import com.example.data.model.PartnershipStatus
 import com.example.data.model.PostComment
 import com.example.data.model.ProfileType
 import com.example.data.model.PublicProfile
+import com.example.data.model.ReportReason
+import com.example.data.model.ReportTargetType
 import com.example.data.model.SubscriptionRequest
 import com.example.data.model.SubscriptionTier
 import com.example.data.model.UserAccount
 import com.example.data.model.VaultProject
 import com.example.data.model.VerificationRequest
+import com.example.data.sync.OutboxSyncScheduler
+import org.json.JSONObject
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
@@ -74,7 +89,10 @@ class InnovaRepository(
     private val notificationDao: NotificationDao,
     private val auth: FirebaseAuth? = FirebaseBootstrap.safeFirebaseAuth(),
     private val storage: FirebaseStorage? = FirebaseBootstrap.safeStorage(),
-    private val functions: FirebaseFunctions? = FirebaseBootstrap.safeFunctions()
+    private val functions: FirebaseFunctions? = FirebaseBootstrap.safeFunctions(),
+    private val userProfileDao: UserProfileDao? = null,
+    private val postDao: PostDao? = null,
+    private val outboxDao: OutboxDao? = null
 ) {
     constructor(
         context: Context,
@@ -94,6 +112,10 @@ class InnovaRepository(
 
     val vaultSecurity: VaultSecurityRepository by lazy {
         VaultSecurityRepository(db = db, auth = auth)
+    }
+
+    val mentorship: MentorshipRepository by lazy {
+        MentorshipRepository(db = db, social = social, auth = auth)
     }
 
     private fun requireUserId(): String {
@@ -122,10 +144,36 @@ class InnovaRepository(
         return db.collection("users").document(uid)
             .snapshots()
             .map { snapshot ->
-                snapshot.toObject(
+                val account = snapshot.toObject(
                     UserAccount::class.java,
                     DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                 )
+                if (account != null && account.userId == uid && userProfileDao != null) {
+                    try {
+                        userProfileDao.upsert(
+                            UserProfileEntity(
+                                uid = uid,
+                                displayName = account.displayName,
+                                username = account.username,
+                                email = account.email,
+                                photoUrl = account.photoUrl,
+                                coverUrl = account.coverUrl,
+                                profileType = account.profileType,
+                                university = account.university,
+                                specialization = account.specialization,
+                                bio = account.bio,
+                                verificationStatus = account.verificationStatus,
+                                syncState = SyncState.SYNCED,
+                                updatedAt = account.updatedAt?.toDate()?.time ?: System.currentTimeMillis()
+                            )
+                        )
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        // Local cache write failure must not break live Firestore stream.
+                    }
+                }
+                account
             }
             .logAndRethrowFirestoreError(OperationType.GET, path, uid)
     }
@@ -164,6 +212,15 @@ class InnovaRepository(
     fun observeLocalNotifications(uid: String): Flow<List<NotificationEntity>> =
         notificationDao.observeNotifications(uid)
 
+    fun observeLocalUserProfile(uid: String): Flow<UserProfileEntity?>? =
+        userProfileDao?.observeProfile(uid)
+
+    fun observeLocalPosts(limit: Int = 20): Flow<List<PostEntity>>? =
+        postDao?.observePosts(limit)
+
+    fun observePendingOutboxCount(uid: String): Flow<Int> =
+        outboxDao?.observePendingCount(uid) ?: kotlinx.coroutines.flow.flowOf(0)
+
     fun observePosts(uid: String, limit: Long = 20L): Flow<List<CommunityPost>> {
         val path = "posts"
         return db.collection(path)
@@ -171,10 +228,41 @@ class InnovaRepository(
             .limit(limit.coerceIn(10L, 200L))
             .snapshots()
             .map { snapshot ->
-                snapshot.toObjects(
+                val posts = snapshot.toObjects(
                     CommunityPost::class.java,
                     DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                 ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                if (postDao != null && posts.isNotEmpty()) {
+                    try {
+                        postDao.upsertAll(
+                            posts.filter { it.id.isNotBlank() }.map { p ->
+                                PostEntity(
+                                    id = p.id,
+                                    authorId = p.authorId,
+                                    authorName = p.authorName,
+                                    authorRole = p.authorRole,
+                                    authorInstitution = p.authorInstitution,
+                                    title = p.title,
+                                    content = p.content,
+                                    category = p.category,
+                                    hashtagsJoined = p.hashtags.joinToString(" "),
+                                    imageUrl = p.imageUrl,
+                                    imageLabel = p.imageLabel,
+                                    likesCount = p.likesCount,
+                                    commentsCount = p.commentsCount,
+                                    trendingScore = p.trendingScore,
+                                    syncState = SyncState.SYNCED,
+                                    updatedAt = p.updatedAt?.toDate()?.time ?: System.currentTimeMillis()
+                                )
+                            }
+                        )
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        // Local cache write failure must not break live Firestore stream.
+                    }
+                }
+                posts
             }
             .logAndRethrowFirestoreError(OperationType.LIST, path, uid)
     }
@@ -405,6 +493,25 @@ class InnovaRepository(
         )
     }
 
+    private suspend fun getDocumentOnlineFirst(
+        ref: DocumentReference,
+        path: String
+    ): DocumentSnapshot {
+        return try {
+            ref.get(Source.SERVER).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val classified = FirestoreErrorClassifier.classify(e, OperationType.GET, path)
+            if (classified.shouldFallbackToCache) {
+                Log.w(TAG, "Online-First GET fell back to Source.CACHE (${classified.category.code}) for ${classified.collectionScope}")
+                ref.get(Source.CACHE).await()
+            } else {
+                throw e
+            }
+        }
+    }
+
     suspend fun ensureUserProvisioned(
         firebaseUser: FirebaseUser,
         prefs: AppPreferences
@@ -415,8 +522,8 @@ class InnovaRepository(
             val completed = withTimeoutOrNull(STARTUP_SYNC_TIMEOUT_MS) {
                 val userRef = db.collection("users").document(uid)
                 val publicRef = db.collection("public_profiles").document(uid)
-                val snap = userRef.get().await()
-                val publicSnap = publicRef.get().await()
+                val snap = getDocumentOnlineFirst(userRef, userPath)
+                val publicSnap = getDocumentOnlineFirst(publicRef, "public_profiles/$uid")
 
                 if (snap.exists() && publicSnap.exists()) {
                     return@withTimeoutOrNull true
@@ -483,15 +590,15 @@ class InnovaRepository(
                         "verificationStatus" to "UNVERIFIED",
                         "privacyPublicProfile" to true,
                         "privacyAllowMessages" to true,
-                        "privacyAiConsent" to prefs.aiConsentGranted,
-                        "privacyAnalyticsOptIn" to prefs.analyticsOptIn,
+                        "privacyAiConsent" to false,
+                        "privacyAnalyticsOptIn" to false,
                         "showEmailOnProfile" to false,
                         "showPublicVault" to true,
                         "showCareerTimeline" to true,
                         "showOnlineStatus" to true,
                         "whoCanMessage" to "EVERYONE",
                         "whoCanMention" to "EVERYONE",
-                        "biometricLockEnabled" to prefs.biometricEnabled,
+                        "biometricLockEnabled" to false,
                         "preferredLanguage" to prefs.language.name,
                         "subscriptionTier" to "FREE",
                         "followingCount" to 0L,
@@ -581,6 +688,11 @@ class InnovaRepository(
                             "AI & Embedded Systems Research Lab",
                             "Aures Smart Agriculture Challenge"
                         ),
+                        "partnershipStatus" to PartnershipStatus.IN_DISCUSSION.name,
+                        "incubatorName" to "Abbas Laghrour University Business Incubator (Khenchela)",
+                        "incubatorProgram" to "Decision 1275 — Startup Label, Pre-Incubation & Patent Readiness",
+                        "supportedDomains" to listOf("AgriTech", "AI & Robotics", "Renewable Energy", "Biotech", "IoT"),
+                        "mentorshipAvailable" to true,
                         "verified" to false,
                         "publicListing" to true,
                         "followerUids" to emptyList<String>(),
@@ -752,14 +864,37 @@ class InnovaRepository(
             val cleanSkills = skills.map { it.trim() }.filter { it.isNotEmpty() }.take(15)
             val cleanInterests = interests.map { it.trim() }.filter { it.isNotEmpty() }.take(15)
 
-            db.collection("users").document(uid).update(
-                mapOf(
+            val userRef = db.collection("users").document(uid)
+            val publicRef = db.collection("public_profiles").document(uid)
+            val cleanUniv = university.trim().take(160)
+            val cleanSpec = specialization.trim().take(160)
+            val cleanBio = bio.trim().take(600)
+            val cleanPhoto = photoUrl.take(1000)
+
+            db.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                val publicSnap = tx.get(publicRef)
+                val existingUsername = userSnap.getString("username").orEmpty()
+                val existingCity = userSnap.getString("city").orEmpty()
+                val existingCountry = userSnap.getString("country").orEmpty()
+                val tokens = SearchNormalizer.buildSearchTokens(
+                    cleanName,
+                    existingUsername,
+                    cleanUniv,
+                    cleanSpec,
+                    existingCity,
+                    existingCountry,
+                    cleanSkills.joinToString(" "),
+                    cleanInterests.joinToString(" ")
+                )
+
+                val userUpdates = mapOf(
                     "displayName" to cleanName,
-                    "photoUrl" to photoUrl.take(1000),
+                    "photoUrl" to cleanPhoto,
                     "profileType" to profileType.name,
-                    "university" to university.trim().take(160),
-                    "specialization" to specialization.trim().take(160),
-                    "bio" to bio.trim().take(600),
+                    "university" to cleanUniv,
+                    "specialization" to cleanSpec,
+                    "bio" to cleanBio,
                     "skills" to cleanSkills,
                     "interests" to cleanInterests,
                     "privacyPublicProfile" to privacyPublicProfile,
@@ -770,46 +905,54 @@ class InnovaRepository(
                     "preferredLanguage" to preferredLanguage.name,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+                tx.update(userRef, userUpdates)
 
-            val publicRef = db.collection("public_profiles").document(uid)
-            val publicExists = publicRef.get().await().exists()
-            if (publicExists) {
-                publicRef.update(
-                    mapOf(
-                        "displayName" to cleanName,
-                        "photoUrl" to photoUrl.take(1000),
-                        "profileType" to profileType.name,
-                        "university" to university.trim().take(160),
-                        "specialization" to specialization.trim().take(160),
-                        "bio" to bio.trim().take(600),
-                        "skills" to cleanSkills,
-                        "discoverable" to privacyPublicProfile,
-                        "allowMessages" to privacyAllowMessages,
-                        "updatedAt" to FieldValue.serverTimestamp()
+                if (publicSnap.exists()) {
+                    tx.update(
+                        publicRef,
+                        mapOf(
+                            "displayName" to cleanName,
+                            "photoUrl" to cleanPhoto,
+                            "profileType" to profileType.name,
+                            "university" to cleanUniv,
+                            "specialization" to cleanSpec,
+                            "bio" to cleanBio,
+                            "skills" to cleanSkills,
+                            "interests" to cleanInterests,
+                            "discoverable" to privacyPublicProfile,
+                            "allowMessages" to privacyAllowMessages,
+                            "searchTokens" to tokens,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
-            } else {
-                publicRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "displayName" to cleanName,
-                        "photoUrl" to photoUrl.take(1000),
-                        "profileType" to profileType.name,
-                        "university" to university.trim().take(160),
-                        "specialization" to specialization.trim().take(160),
-                        "bio" to bio.trim().take(600),
-                        "skills" to cleanSkills,
-                        "verified" to false,
-                        "discoverable" to privacyPublicProfile,
-                        "allowMessages" to privacyAllowMessages,
-                        "followersCount" to 0L,
-                        "followerUids" to emptyList<String>(),
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                } else {
+                    tx.set(
+                        publicRef,
+                        mapOf(
+                            "userId" to uid,
+                            "displayName" to cleanName,
+                            "username" to existingUsername,
+                            "photoUrl" to cleanPhoto,
+                            "coverUrl" to userSnap.getString("coverUrl").orEmpty(),
+                            "profileType" to profileType.name,
+                            "university" to cleanUniv,
+                            "specialization" to cleanSpec,
+                            "bio" to cleanBio,
+                            "skills" to cleanSkills,
+                            "interests" to cleanInterests,
+                            "verified" to false,
+                            "discoverable" to privacyPublicProfile,
+                            "allowMessages" to privacyAllowMessages,
+                            "followersCount" to 0L,
+                            "followingCount" to (userSnap.getLong("followingCount") ?: 0L),
+                            "followerUids" to emptyList<String>(),
+                            "searchTokens" to tokens,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
-            }
+                }
+            }.await()
 
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1065,6 +1208,9 @@ class InnovaRepository(
             val cleanAttachments = attachmentNames.map { it.trim() }.filter { it.isNotEmpty() }.take(10)
             val cleanAttachmentUrls = attachmentUrls.map { it.trim() }.filter { it.isNotEmpty() }.take(10)
             val cleanAttachmentHashes = attachmentHashes.map { it.trim() }.filter { SecurityHashUtils.isValidSha256Hex(it) }.take(10)
+            if (cleanAttachmentUrls.isNotEmpty() && cleanAttachmentHashes.size != cleanAttachmentUrls.size) {
+                return Result.failure(IllegalStateException("Each uploaded attachment must have a valid SHA-256 content hash."))
+            }
             val contentHashSha256 = SecurityHashUtils.computePriorArtContentHash(
                 ownerUid = uid,
                 referenceCode = refCode,
@@ -1102,10 +1248,6 @@ class InnovaRepository(
                 "createdAtServer" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            docRef.set(payload).await()
-
-            // Create immutable v1 snapshot for complete version chain (with explicit retry & error logging;
-            // atomic WriteBatch requires updating firestore.rules versions rule from get() to getAfter() in Task 2)
             val versionPayload = mapOf(
                 "vaultId" to docRef.id,
                 "versionNumber" to 1,
@@ -1119,24 +1261,11 @@ class InnovaRepository(
                 "contentHashSha256" to contentHashSha256,
                 "createdAtServer" to FieldValue.serverTimestamp()
             )
-            var v1Saved = false
-            var v1Error: Exception? = null
-            repeat(2) {
-                if (!v1Saved) {
-                    try {
-                        docRef.collection("versions").document("v1").set(versionPayload).await()
-                        v1Saved = true
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (ex: Exception) {
-                        v1Error = ex
-                    }
-                }
-            }
-            if (!v1Saved && v1Error != null) {
-                handleFirestoreError(v1Error!!, OperationType.CREATE, "${docRef.path}/versions/v1")
-                Log.w(TAG, "Vault ${docRef.id} created without v1 snapshot after retry")
-            }
+            // Commit parent vault record and immutable v1 snapshot atomically (firestore.rules checks existsAfter/getAfter).
+            val batch = db.batch()
+            batch.set(docRef, payload)
+            batch.set(docRef.collection("versions").document("v1"), versionPayload)
+            batch.commit().await()
 
             vaultReceiptDao.upsert(
                 VaultReceiptEntity(
@@ -1236,12 +1365,35 @@ class InnovaRepository(
                 accessLevel = accessLevel.name,
                 sharedInstitutions = instNames.joinToString(", ")
             )
+            syncVaultStorageMetadata(cleanProjectId, uid)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
+        }
+    }
+
+    private suspend fun syncVaultStorageMetadata(vaultId: String, ownerUid: String) {
+        val activeStorage = storage ?: return
+        runCatching {
+            val vaultSnap = db.collection("innovation_vault").document(vaultId).get().await()
+            if (!vaultSnap.exists()) return
+            val urls = (vaultSnap.get("attachmentUrls") as? List<*>)?.filterIsInstance<String>().orEmpty()
+            if (urls.isEmpty()) return
+            val coInventors = (vaultSnap.get("coInventorUids") as? List<*>)?.filterIsInstance<String>().orEmpty()
+            val accessLevel = vaultSnap.getString("accessLevel").orEmpty()
+            val viewersSnap = db.collection("innovation_vault").document(vaultId)
+                .collection("approved_viewers").get().await()
+            val approvedUids = viewersSnap.documents.map { it.id }
+            FirebaseStorageHelper.updateVaultAttachmentsMetadata(
+                storage = activeStorage,
+                ownerUid = ownerUid,
+                attachmentUrls = urls,
+                authorizedViewerUids = (coInventors + approvedUids).distinct(),
+                isPublicReadable = accessLevel == AccessLevel.PUBLIC.name
+            )
         }
     }
 
@@ -1285,6 +1437,7 @@ class InnovaRepository(
                     )
                 )
                 .await()
+            syncVaultStorageMetadata(cleanVaultId, ownerUid)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1313,6 +1466,7 @@ class InnovaRepository(
                 .collection("approved_viewers").document(cleanViewerUid)
                 .delete()
                 .await()
+            syncVaultStorageMetadata(cleanVaultId, ownerUid)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -2100,6 +2254,72 @@ class InnovaRepository(
         social.markAllCloudNotificationsRead(uid)
     }
 
+    suspend fun submitContentReport(
+        context: Context? = null,
+        targetType: ReportTargetType,
+        targetId: String,
+        targetOwnerUid: String,
+        reason: ReportReason,
+        details: String
+    ): Result<Boolean> {
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val cleanTargetId = targetId.trim().take(128)
+        val cleanTargetOwner = targetOwnerUid.trim().take(128)
+        val cleanDetails = details.trim().take(500)
+        if (cleanTargetId.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Report target ID is required."))
+        }
+        if (cleanTargetOwner.isNotEmpty() && cleanTargetOwner == uid) {
+            return Result.failure(IllegalArgumentException("You cannot report your own content."))
+        }
+        val reportRef = db.collection("content_reports").document()
+        val rawPayload = buildMap<String, Any> {
+            put("reporterUid", uid)
+            put("targetType", targetType.name)
+            put("targetId", cleanTargetId)
+            if (cleanTargetOwner.isNotEmpty()) put("targetOwnerUid", cleanTargetOwner)
+            put("reason", reason.name)
+            if (cleanDetails.isNotEmpty()) put("details", cleanDetails)
+            put("status", "PENDING")
+        }
+        return try {
+            val writePayload = rawPayload.toMutableMap().apply {
+                this["createdAt"] = FieldValue.serverTimestamp()
+                this["updatedAt"] = FieldValue.serverTimestamp()
+            }
+            reportRef.set(writePayload).await()
+            Result.success(true) // true = sent online immediately
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val classified = FirestoreErrorClassifier.classify(e, OperationType.CREATE, reportRef.path)
+            if (classified.category.isRetryable && outboxDao != null) {
+                return try {
+                    val json = JSONObject().apply {
+                        rawPayload.forEach { (k, v) -> put(k, v) }
+                    }.toString()
+                    outboxDao.enqueue(
+                        OutboxEntity(
+                            ownerUid = uid,
+                            operationType = "CREATE",
+                            collectionPath = "content_reports",
+                            documentId = reportRef.id,
+                            payloadJson = json,
+                            syncState = SyncState.PENDING
+                        )
+                    )
+                    if (context != null) OutboxSyncScheduler.enqueue(context)
+                    Result.success(false) // false = queued offline for reliable sync
+                } catch (queueErr: Exception) {
+                    if (queueErr is CancellationException) throw queueErr
+                    Result.failure(e)
+                }
+            }
+            handleFirestoreError(e, OperationType.CREATE, reportRef.path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteAccount(
         firebaseUser: FirebaseUser,
         credentialManager: CredentialManager? = null
@@ -2147,25 +2367,70 @@ class InnovaRepository(
                 }
             }
 
+            // Collect user-authored public content so no dangling personal records remain.
+            // Note: innovation_vault records are intentionally preserved (immutable prior-art policy in firestore.rules).
+            val ownedQueries = listOf(
+                db.collection("posts").whereEqualTo("authorId", uid),
+                db.collection("collaborations").whereEqualTo("ownerId", uid),
+                db.collection("institutions").whereEqualTo("ownerId", uid)
+            )
+            ownedQueries.forEach { query ->
+                val snap = query.get().await()
+                snap.documents.forEach { doc ->
+                    doc.data?.let { subcollectionBackups.add(doc.reference to it) }
+                    docsToDelete.add(doc.reference)
+                }
+            }
+
             if (ownsHandle && handleRef != null) docsToDelete.add(handleRef)
             if (verifySnap.exists()) docsToDelete.add(verifyRef)
             if (subSnap.exists()) docsToDelete.add(subRef)
             if (publicSnap.exists()) docsToDelete.add(publicRef)
             if (userSnap.exists()) docsToDelete.add(userRef)
 
-            // Step 3: Commit Firestore cleanup in safe batches (max 450 ops per batch).
+            // Step 3: Delete non-vault Cloud Storage files WHILE Auth token is still valid!
+            // Abort BEFORE deleting Firestore/Auth if any file cleanup fails so we never report false success.
+            // (vault_projects/$uid stays intact per immutable prior-art policy.)
+            storage?.let { activeStorage ->
+                val failedPaths = mutableListOf<String>()
+                val listErrors = mutableListOf<String>()
+                listOf(
+                    "users/$uid/avatar",
+                    "users/$uid/cover",
+                    "verifications/$uid",
+                    "posts/$uid"
+                ).forEach { folder ->
+                    val report = FirebaseStorageHelper.deleteStorageFolderWithReport(activeStorage, folder)
+                    if (!report.isComplete) {
+                        failedPaths.addAll(report.failedItems)
+                        report.listError?.let { listErrors.add("$folder: $it") }
+                    }
+                }
+                if (failedPaths.isNotEmpty() || listErrors.isNotEmpty()) {
+                    Log.e(
+                        TAG,
+                        "Account deletion aborted before DB/Auth removal: storage cleanup incomplete " +
+                            "(failedItems=${failedPaths.size}, listErrors=${listErrors.size})"
+                    )
+                    return Result.failure(
+                        IllegalStateException("Could not delete all cloud files associated with this account. Please retry while online.")
+                    )
+                }
+            }
+
+            // Step 4: Commit Firestore cleanup in safe batches (max 450 ops per batch).
             docsToDelete.chunked(450).forEach { chunk ->
                 val batch = db.batch()
                 chunk.forEach { ref -> batch.delete(ref) }
                 batch.commit().await()
             }
 
-            // Step 4: Delete Firebase Auth account. Roll back Firestore snapshot if this fails!
+            // Step 5: Delete Firebase Auth account. Roll back Firestore snapshot if this fails!
             try {
                 firebaseUser.delete().await()
             } catch (authErr: Exception) {
                 if (authErr is CancellationException) throw authErr
-                Log.e(TAG, "firebaseUser.delete() failed; rolling back Firestore records for uid=$uid", authErr)
+                Log.e(TAG, "firebaseUser.delete() failed; rolling back Firestore records", authErr)
                 restoreDeletedAccountSnapshot(
                     userRef = userRef,
                     userData = userSnap.data,
@@ -2182,9 +2447,12 @@ class InnovaRepository(
                 throw authErr
             }
 
-            // Step 5: Clear local Room tables & CredentialManager state ONLY after Auth delete succeeded.
+            // Step 6: Clear local Room tables & CredentialManager state ONLY after Auth & Cloud cleanup succeeded.
             vaultReceiptDao.deleteByOwner(uid)
             notificationDao.deleteByUser(uid)
+            userProfileDao?.deleteByUid(uid)
+            outboxDao?.deleteByOwner(uid)
+            postDao?.clearAll()
             clearCredentialStateSafely(credentialManager)
             Result.success(Unit)
         } catch (e: CancellationException) {

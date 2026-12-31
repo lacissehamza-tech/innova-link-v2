@@ -62,6 +62,26 @@ service firebase.storage {
              meta.memberUids.matches('.*\\|' + uid + '\\|.*');
     }
 
+    function hasValidVaultViewerListFormat(meta) {
+      return meta != null &&
+             'viewerUids' in meta &&
+             meta.viewerUids is string &&
+             meta.viewerUids.size() >= 3 &&
+             meta.viewerUids.size() <= 3000 &&
+             meta.viewerUids.matches('^\\|[a-zA-Z0-9_\\-]+(\\|[a-zA-Z0-9_\\-]+)*\\|$');
+    }
+
+    function hasValidVaultViewerMetadata(meta, uid) {
+      return hasValidVaultViewerListFormat(meta) &&
+             meta.viewerUids.matches('.*\\|' + uid + '\\|.*');
+    }
+
+    function isPublicVaultReadable(meta) {
+      return meta != null &&
+             'publicReadable' in meta &&
+             meta.publicReadable == 'true';
+    }
+
     // 1. User avatars (max 5 MB, images only)
     match /users/{userId}/avatar/{fileName} {
       allow read: if isSignedIn() && isValidId(userId) && isValidFileName(fileName);
@@ -110,19 +130,38 @@ service firebase.storage {
                        (request.auth.uid == userId || isAdmin());
     }
 
-    // 3. Innovation Protection Vault attachments (max 20 MB, image, PDF, or .m4a audio; strictly owner-scoped)
-    // Note: App uses a named Firestore DB, so cross-service firestore.get() is not used here.
+    // 3. Innovation Protection Vault attachments (max 20 MB, image, PDF, or .m4a audio)
+    // Note: App uses a named Firestore DB, so cross-service firestore.get() is not supported here.
+    // Read access is gated to owner, admin claim, explicit publicReadable='true', or owner-assigned viewerUids metadata.
+    // For strict server-verified reads on named DBs, serve downloads via Cloud Functions Signed URLs (Blaze Plan).
     match /vault_projects/{userId}/{fileName} {
       allow read: if isSignedIn() &&
                      isValidId(userId) &&
                      isValidFileName(fileName) &&
-                     request.auth.uid == userId;
+                     (
+                       request.auth.uid == userId ||
+                       isAdmin() ||
+                       (
+                         resource != null &&
+                         (
+                           isPublicVaultReadable(resource.metadata) ||
+                           hasValidVaultViewerMetadata(resource.metadata, request.auth.uid)
+                         )
+                       )
+                     );
       allow create, update: if isSignedIn() &&
                                isValidId(userId) &&
                                isValidFileName(fileName) &&
                                request.auth.uid == userId &&
                                (isAllowedImage() || isAllowedPdf() || isAllowedAudio()) &&
-                               withinMaxSize(20 * 1024 * 1024);
+                               withinMaxSize(20 * 1024 * 1024) &&
+                               (
+                                 request.resource.metadata == null ||
+                                 (
+                                   (!('viewerUids' in request.resource.metadata) || hasValidVaultViewerListFormat(request.resource.metadata)) &&
+                                   (!('publicReadable' in request.resource.metadata) || request.resource.metadata.publicReadable in ['true', 'false'])
+                                 )
+                               );
       allow delete: if isSignedIn() &&
                        isValidId(userId) &&
                        isValidFileName(fileName) &&

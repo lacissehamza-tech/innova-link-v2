@@ -8,6 +8,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.core.i18n.AuthAccountStrings
 import com.example.core.security.FirebaseBootstrap
 import com.example.core.utils.findActivity
@@ -383,6 +385,16 @@ suspend fun obtainGoogleIdToken(
         } else {
             Result.failure(IllegalStateException(strings.errorUnexpectedCredential))
         }
+    } catch (e: GetCredentialCancellationException) {
+        Log.w(TAG, "Google credential request cancelled: ${e.message}")
+        Result.failure(e)
+    } catch (e: NoCredentialException) {
+        Log.w(TAG, "No Google credentials available on device: ${e.message}")
+        clearCredentialStateSafely(credentialManager)
+        Result.failure(IllegalStateException(strings.errorGoogleUnavailable, e))
+    } catch (e: GetCredentialException) {
+        Log.w(TAG, "Credential Manager error (${e.type}): ${e.message}", e)
+        Result.failure(IllegalStateException(strings.errorSignInFailed, e))
     } catch (ce: CancellationException) {
         throw ce
     } catch (t: Throwable) {
@@ -563,6 +575,13 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "Google Sign-In: no matching credential found; clearing stale state", e)
+            clearCredentialStateSafely(credentialManager)
+            onAuthError(strings.errorGoogleUnavailable)
+        } catch (e: GetCredentialException) {
+            Log.w(TAG, "Google Sign-In Credential Manager error (${e.type})", e)
+            onAuthError(strings.errorSignInFailed)
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {

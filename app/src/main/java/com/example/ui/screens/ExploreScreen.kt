@@ -35,13 +35,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -70,6 +69,7 @@ import com.example.core.i18n.AppLanguage
 import com.example.core.i18n.LocalAppLanguage
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.i18n.localizedLabel
+import com.example.core.i18n.phase3StringsFor
 import com.example.core.i18n.profileExtendedStringsFor
 import com.example.core.search.SearchNormalizer
 import com.example.core.security.HashUtils
@@ -80,6 +80,9 @@ import com.example.data.model.CommunityPost
 import com.example.data.model.Institution
 import com.example.data.model.InstitutionDiscussion
 import com.example.data.model.InstitutionType
+import com.example.data.model.MentorshipRequest
+import com.example.data.model.MentorshipStatus
+import com.example.data.model.PartnershipStatus
 import com.example.data.model.PostComment
 import com.example.data.model.ProfileType
 import com.example.data.model.PublicProfile
@@ -89,6 +92,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import coil.compose.AsyncImage
+import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AvatarBadge
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DeepViolet
@@ -122,6 +126,10 @@ fun ExploreScreen(
     institutionsState: UiState<List<Institution>>,
     selectedCollabApplicants: UiState<List<CollaborationApplicant>> = UiState.Success(emptyList()),
     selectedInstitutionDiscussions: UiState<List<InstitutionDiscussion>> = UiState.Success(emptyList()),
+    selectedInstitutionMentorshipRequests: UiState<List<MentorshipRequest>> = UiState.Success(emptyList()),
+    isAdmin: Boolean = false,
+    defaultUserUniversity: String = "",
+    defaultUserSpecialization: String = "",
     onOpenProfile: (String) -> Unit = {},
     onOpenHashtag: (String) -> Unit = {},
     onToggleFollowProfile: (PublicProfile) -> Unit,
@@ -131,6 +139,9 @@ fun ExploreScreen(
     onSelectInstitutionForDiscussion: (String?) -> Unit = {},
     onPostInstitutionDiscussion: (institutionId: String, text: String, onDone: () -> Unit) -> Unit = { _, _, _ -> },
     onDeleteInstitutionDiscussion: (institutionId: String, msgId: String) -> Unit = { _, _ -> },
+    onSubmitMentorshipRequest: (Institution, String, String, String, String, String, String, () -> Unit) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onReviewMentorshipRequest: (String, MentorshipRequest, MentorshipStatus, String, () -> Unit) -> Unit = { _, _, _, _, _ -> },
+    onCancelMentorshipRequest: (String, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
     onToggleFollowInstitution: (Institution) -> Unit,
     onStartChatWithProfile: (PublicProfile) -> Unit,
     onToggleLikePost: (CommunityPost) -> Unit,
@@ -139,11 +150,13 @@ fun ExploreScreen(
     onUpdatePost: (postId: String, title: String, content: String, category: String, hashtagsRaw: String, onDone: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
     onDeletePost: (postId: String, onDone: () -> Unit) -> Unit = { _, _ -> },
     onSeedEcosystem: () -> Unit,
+    onRetrySync: () -> Unit = onSeedEcosystem,
     onNotifySnackbar: (String) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val language = LocalAppLanguage.current
     val extStrings = remember(language) { profileExtendedStringsFor(language) }
+    val p3 = remember(language) { phase3StringsFor(language) }
     val context = LocalContext.current
 
     var selectedTab by remember(initialTab, tabTrigger) { mutableIntStateOf(initialTab) }
@@ -151,6 +164,15 @@ fun ExploreScreen(
     var roleFilter by remember { mutableStateOf<ProfileType?>(null) }
     var verifiedOnly by remember { mutableStateOf(false) }
     var availabilityFilter by remember { mutableStateOf<AvailabilityStatus?>(null) }
+    var categoryFilter by remember { mutableStateOf<String?>(null) }
+    var projectUniversityFilter by remember { mutableStateOf<String?>(null) }
+    var universityFilter by remember { mutableStateOf<String?>(null) }
+    var specializationFilter by remember { mutableStateOf<String?>(null) }
+    var domainFilter by remember { mutableStateOf<String?>(null) }
+    var collabUniversityFilter by remember { mutableStateOf<String?>(null) }
+    var collabDomainFilter by remember { mutableStateOf<String?>(null) }
+    var institutionTypeFilter by remember { mutableStateOf<InstitutionType?>(null) }
+    var institutionDomainFilter by remember { mutableStateOf<String?>(null) }
     var selectedInstitutionId by remember { mutableStateOf<String?>(null) }
     var activePostForComments by remember { mutableStateOf<CommunityPost?>(null) }
     var activePostToEdit by remember { mutableStateOf<CommunityPost?>(null) }
@@ -164,6 +186,86 @@ fun ExploreScreen(
         strings.exploreTabCollaborations,
         strings.exploreTabInstitutions
     )
+
+    val projectItems = (postsState as? UiState.Success)?.data ?: emptyList()
+    val profileItems = (profilesState as? UiState.Success)?.data ?: emptyList()
+    val collabItems = (collaborationsState as? UiState.Success)?.data ?: emptyList()
+    val institutionItems = (institutionsState as? UiState.Success)?.data ?: emptyList()
+
+    val categories = remember(projectItems, blockedUids) {
+        projectItems.asSequence()
+            .filter { it.authorId !in blockedUids }
+            .map { it.category.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(8)
+            .toList()
+    }
+    val projectUniversities = remember(projectItems, blockedUids) {
+        projectItems.asSequence()
+            .filter { it.authorId !in blockedUids }
+            .map { it.authorInstitution.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(8)
+            .toList()
+    }
+    val universities = remember(profileItems, blockedUids) {
+        profileItems.asSequence()
+            .filter { it.userId !in blockedUids }
+            .map { it.university.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(8)
+            .toList()
+    }
+    val specializations = remember(profileItems, blockedUids) {
+        profileItems.asSequence()
+            .filter { it.userId !in blockedUids }
+            .map { it.specialization.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(8)
+            .toList()
+    }
+    val domains = remember(profileItems, blockedUids) {
+        profileItems.asSequence()
+            .filter { it.userId !in blockedUids }
+            .flatMap { it.skills.asSequence() }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(8)
+            .toList()
+    }
+    val collabUniversities = remember(collabItems, blockedUids) {
+        collabItems.asSequence()
+            .filter { it.ownerId !in blockedUids }
+            .map { it.ownerInstitution.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(8)
+            .toList()
+    }
+    val collabDomains = remember(collabItems, blockedUids) {
+        collabItems.asSequence()
+            .filter { it.ownerId !in blockedUids }
+            .flatMap { it.neededSkills.asSequence() }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(8)
+            .toList()
+    }
+    val instDomains = remember(institutionItems) {
+        institutionItems.asSequence()
+            .flatMap { it.supportedDomains.asSequence() }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(8)
+            .toList()
+    }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -185,13 +287,13 @@ fun ExploreScreen(
             }
 
             item {
-                OutlinedTextField(
+                TextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     placeholder = { Text(strings.exploreSearchHint) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = com.example.ui.theme.NeonCyan) },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    colors = com.example.ui.theme.innovaFloatingFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("explore_search_input")
@@ -219,10 +321,31 @@ fun ExploreScreen(
                     // Trending Projects
                     when (postsState) {
                         is UiState.Loading -> item { LoadingStatePanel() }
-                        is UiState.Error -> item { ErrorStateBanner(postsState.message, onRetry = onSeedEcosystem) }
+                        is UiState.Error -> item { ErrorStateBanner(postsState.message, onRetry = onRetrySync) }
                         is UiState.Success -> {
+                            if (categories.isNotEmpty() || projectUniversities.isNotEmpty()) {
+                                item {
+                                    DynamicFacetFilters(
+                                        firstLabel = p3.filterDomainLabel,
+                                        firstOptions = categories,
+                                        firstSelected = categoryFilter,
+                                        onFirstSelect = { categoryFilter = it },
+                                        secondLabel = p3.filterUniversityLabel,
+                                        secondOptions = projectUniversities,
+                                        secondSelected = projectUniversityFilter,
+                                        onSecondSelect = { projectUniversityFilter = it },
+                                        clearLabel = p3.filterClearAll,
+                                        onClear = {
+                                            categoryFilter = null
+                                            projectUniversityFilter = null
+                                        }
+                                    )
+                                }
+                            }
                             val filtered = postsState.data.filter { post ->
                                 post.authorId !in blockedUids &&
+                                    (categoryFilter == null || post.category.trim().equals(categoryFilter, ignoreCase = true)) &&
+                                    (projectUniversityFilter == null || post.authorInstitution.trim().equals(projectUniversityFilter, ignoreCase = true)) &&
                                     SearchNormalizer.matchesQuery(
                                         q,
                                         *(listOf(post.title, post.content, post.category, post.authorInstitution, post.authorName) + post.hashtags + post.searchTokens).toTypedArray()
@@ -278,31 +401,55 @@ fun ExploreScreen(
                         is UiState.Error -> item { ErrorStateBanner(profilesState.message) }
                         is UiState.Success -> {
                             item {
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    FilterChip(
-                                        selected = verifiedOnly,
-                                        onClick = { verifiedOnly = !verifiedOnly },
-                                        label = { Text(extStrings.filterVerifiedOnly) }
-                                    )
-                                    FilterChip(
-                                        selected = roleFilter == null,
-                                        onClick = { roleFilter = null },
-                                        label = { Text(extStrings.filterAllRoles) }
-                                    )
-                                    ProfileType.entries.forEach { role ->
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         FilterChip(
-                                            selected = roleFilter == role,
-                                            onClick = { roleFilter = if (roleFilter == role) null else role },
-                                            label = { Text(roleLabel(role, strings)) }
+                                            selected = verifiedOnly,
+                                            onClick = { verifiedOnly = !verifiedOnly },
+                                            label = { Text(extStrings.filterVerifiedOnly) }
+                                        )
+                                        FilterChip(
+                                            selected = roleFilter == null,
+                                            onClick = { roleFilter = null },
+                                            label = { Text(extStrings.filterAllRoles) }
+                                        )
+                                        ProfileType.entries.forEach { role ->
+                                            FilterChip(
+                                                selected = roleFilter == role,
+                                                onClick = { roleFilter = if (roleFilter == role) null else role },
+                                                label = { Text(roleLabel(role, strings)) }
+                                            )
+                                        }
+                                        FilterChip(
+                                            selected = availabilityFilter == AvailabilityStatus.OPEN_TO_COLLAB,
+                                            onClick = {
+                                                availabilityFilter = if (availabilityFilter == AvailabilityStatus.OPEN_TO_COLLAB) null else AvailabilityStatus.OPEN_TO_COLLAB
+                                            },
+                                            label = { Text(AvailabilityStatus.OPEN_TO_COLLAB.localizedLabel(extStrings)) }
                                         )
                                     }
-                                    FilterChip(
-                                        selected = availabilityFilter == AvailabilityStatus.OPEN_TO_COLLAB,
-                                        onClick = {
-                                            availabilityFilter = if (availabilityFilter == AvailabilityStatus.OPEN_TO_COLLAB) null else AvailabilityStatus.OPEN_TO_COLLAB
-                                        },
-                                        label = { Text(AvailabilityStatus.OPEN_TO_COLLAB.localizedLabel(extStrings)) }
-                                    )
+                                    if (universities.isNotEmpty() || specializations.isNotEmpty() || domains.isNotEmpty()) {
+                                        DynamicFacetFilters(
+                                            firstLabel = p3.filterUniversityLabel,
+                                            firstOptions = universities,
+                                            firstSelected = universityFilter,
+                                            onFirstSelect = { universityFilter = it },
+                                            secondLabel = p3.filterSpecializationLabel,
+                                            secondOptions = specializations,
+                                            secondSelected = specializationFilter,
+                                            onSecondSelect = { specializationFilter = it },
+                                            thirdLabel = p3.filterDomainLabel,
+                                            thirdOptions = domains,
+                                            thirdSelected = domainFilter,
+                                            onThirdSelect = { domainFilter = it },
+                                            clearLabel = p3.filterClearAll,
+                                            onClear = {
+                                                universityFilter = null
+                                                specializationFilter = null
+                                                domainFilter = null
+                                            }
+                                        )
+                                    }
                                 }
                             }
                             val filtered = profilesState.data.filter { profile ->
@@ -310,9 +457,12 @@ fun ExploreScreen(
                                     (!verifiedOnly || profile.verified) &&
                                     (roleFilter == null || profile.profileType == roleFilter?.name) &&
                                     (availabilityFilter == null || profile.availabilityStatus == availabilityFilter?.name) &&
+                                    (universityFilter == null || profile.university.trim().equals(universityFilter, ignoreCase = true)) &&
+                                    (specializationFilter == null || profile.specialization.trim().equals(specializationFilter, ignoreCase = true)) &&
+                                    (domainFilter == null || profile.skills.any { it.trim().equals(domainFilter, ignoreCase = true) }) &&
                                     SearchNormalizer.matchesQuery(
                                         q,
-                                        *(listOf(profile.displayName, profile.username, "@${profile.username}", profile.university, profile.specialization, profile.city, profile.country) + profile.skills + profile.searchTokens).toTypedArray()
+                                        *(listOf(profile.displayName, profile.username, "@${profile.username}", profile.bio, profile.university, profile.specialization, profile.city, profile.country) + profile.skills + profile.searchTokens).toTypedArray()
                                     )
                             }
                             if (filtered.isEmpty()) {
@@ -422,10 +572,31 @@ fun ExploreScreen(
                     // Collaboration Network
                     when (collaborationsState) {
                         is UiState.Loading -> item { LoadingStatePanel() }
-                        is UiState.Error -> item { ErrorStateBanner(collaborationsState.message, onRetry = onSeedEcosystem) }
+                        is UiState.Error -> item { ErrorStateBanner(collaborationsState.message, onRetry = onRetrySync) }
                         is UiState.Success -> {
+                            if (collabUniversities.isNotEmpty() || collabDomains.isNotEmpty()) {
+                                item {
+                                    DynamicFacetFilters(
+                                        firstLabel = p3.filterUniversityLabel,
+                                        firstOptions = collabUniversities,
+                                        firstSelected = collabUniversityFilter,
+                                        onFirstSelect = { collabUniversityFilter = it },
+                                        secondLabel = p3.filterDomainLabel,
+                                        secondOptions = collabDomains,
+                                        secondSelected = collabDomainFilter,
+                                        onSecondSelect = { collabDomainFilter = it },
+                                        clearLabel = p3.filterClearAll,
+                                        onClear = {
+                                            collabUniversityFilter = null
+                                            collabDomainFilter = null
+                                        }
+                                    )
+                                }
+                            }
                             val filtered = collaborationsState.data.filter { collab ->
                                 collab.ownerId !in blockedUids &&
+                                    (collabUniversityFilter == null || collab.ownerInstitution.trim().equals(collabUniversityFilter, ignoreCase = true)) &&
+                                    (collabDomainFilter == null || collab.neededSkills.any { it.trim().equals(collabDomainFilter, ignoreCase = true) }) &&
                                     SearchNormalizer.matchesQuery(
                                         q,
                                         *(listOf(collab.projectTitle, collab.summary, collab.ownerName, collab.ownerInstitution) + collab.neededSkills + collab.neededRoles + collab.searchTokens).toTypedArray()
@@ -527,13 +698,50 @@ fun ExploreScreen(
                     // Institutions & University Space (Abbas Laghrour University Khenchela featured)
                     when (institutionsState) {
                         is UiState.Loading -> item { LoadingStatePanel() }
-                        is UiState.Error -> item { ErrorStateBanner(institutionsState.message, onRetry = onSeedEcosystem) }
+                        is UiState.Error -> item { ErrorStateBanner(institutionsState.message, onRetry = onRetrySync) }
                         is UiState.Success -> {
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FilterChip(
+                                            selected = institutionTypeFilter == null,
+                                            onClick = { institutionTypeFilter = null },
+                                            label = { Text(p3.filterAllTypes) }
+                                        )
+                                        InstitutionType.entries.forEach { t ->
+                                            FilterChip(
+                                                selected = institutionTypeFilter == t,
+                                                onClick = { institutionTypeFilter = if (institutionTypeFilter == t) null else t },
+                                                label = { Text(t.localizedLabel(p3)) }
+                                            )
+                                        }
+                                    }
+                                    if (instDomains.isNotEmpty()) {
+                                        DynamicFacetFilters(
+                                            firstLabel = p3.filterDomainLabel,
+                                            firstOptions = instDomains,
+                                            firstSelected = institutionDomainFilter,
+                                            onFirstSelect = { institutionDomainFilter = it },
+                                            secondLabel = "",
+                                            secondOptions = emptyList(),
+                                            secondSelected = null,
+                                            onSecondSelect = {},
+                                            clearLabel = p3.filterClearAll,
+                                            onClear = {
+                                                institutionTypeFilter = null
+                                                institutionDomainFilter = null
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                             val filtered = institutionsState.data.filter { inst ->
-                                SearchNormalizer.matchesQuery(
-                                    q,
-                                    inst.name, inst.nameAr, inst.nameFr, inst.city, inst.country, inst.description
-                                )
+                                (institutionTypeFilter == null || InstitutionType.safeValueOf(inst.type) == institutionTypeFilter) &&
+                                    (institutionDomainFilter == null || inst.supportedDomains.any { it.trim().equals(institutionDomainFilter, ignoreCase = true) }) &&
+                                    SearchNormalizer.matchesQuery(
+                                        q,
+                                        *(listOf(inst.name, inst.nameAr, inst.nameFr, inst.city, inst.country, inst.description, inst.type, inst.incubatorName, inst.incubatorProgram) + inst.supportedDomains).toTypedArray()
+                                    )
                             }.sortedByDescending { it.id == "univ_abbas_laghrour" }
 
                             if (filtered.isEmpty()) {
@@ -551,6 +759,12 @@ fun ExploreScreen(
                                         AppLanguage.AR -> inst.nameAr.ifBlank { inst.name }
                                         AppLanguage.FR -> inst.nameFr.ifBlank { inst.name }
                                         AppLanguage.EN -> inst.name
+                                    }
+                                    val partnership = PartnershipStatus.safeValueOf(inst.partnershipStatus)
+                                    val partnershipColor = when (partnership) {
+                                        PartnershipStatus.OFFICIAL_PARTNER -> EmeraldSuccess
+                                        PartnershipStatus.IN_DISCUSSION -> AmberWarning
+                                        PartnershipStatus.LISTED -> ElectricBlue
                                     }
                                     val following = currentUserId in inst.followerUids
                                     GlassCard(
@@ -614,7 +828,7 @@ fun ExploreScreen(
                                                         fontWeight = FontWeight.Bold
                                                     )
                                                     Text(
-                                                        text = "${inst.type} • ${inst.city}, ${inst.country}",
+                                                        text = "${InstitutionType.safeValueOf(inst.type).localizedLabel(p3)} • ${inst.city}, ${inst.country}",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
@@ -622,7 +836,28 @@ fun ExploreScreen(
                                             }
                                         }
                                         Spacer(modifier = Modifier.height(8.dp))
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            StatusPill(text = partnership.localizedLabel(p3), color = partnershipColor)
+                                            if (inst.mentorshipAvailable) {
+                                                StatusPill(text = p3.mentorshipAvailableBadge, color = EmeraldSuccess)
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(8.dp))
                                         Text(inst.description, style = MaterialTheme.typography.bodyMedium)
+                                        if (inst.supportedDomains.isNotEmpty()) {
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                inst.supportedDomains.take(4).forEach { dom ->
+                                                    StatusPill(text = dom, color = DeepViolet)
+                                                }
+                                            }
+                                        }
                                         if (inst.announcement.isNotBlank()) {
                                             Spacer(modifier = Modifier.height(8.dp))
                                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -701,11 +936,12 @@ fun ExploreScreen(
             onDismissRequest = { applyingCollab = null },
             title = { Text(targetCollab.projectTitle, fontWeight = FontWeight.Bold) },
             text = {
-                OutlinedTextField(
+                TextField(
                     value = appMessage,
                     onValueChange = { appMessage = it },
                     label = { Text(extStrings.collabMessageHint) },
                     minLines = 3,
+                    colors = com.example.ui.theme.innovaFloatingFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -730,6 +966,8 @@ fun ExploreScreen(
                 onSelectCollabForApplicants(null)
                 reviewingCollab = null
             },
+            containerColor = MaterialTheme.colorScheme.surface,
+            scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ) {
             LazyColumn(
@@ -789,107 +1027,105 @@ fun ExploreScreen(
         }
     }
 
-    // Institution Space Detail Modal + Community Discussion
+    // Institution Space Detail Modal + Partnership Readiness + Mentorship Requests + Community Discussion
     val selectedInstitution = (institutionsState as? UiState.Success)?.data
         ?.firstOrNull { it.id == selectedInstitutionId }
     if (selectedInstitution != null) {
-        val inst = selectedInstitution
-        val following = currentUserId in inst.followerUids
-        val localizedName = when (language) {
-            AppLanguage.AR -> inst.nameAr.ifBlank { inst.name }
-            AppLanguage.FR -> inst.nameFr.ifBlank { inst.name }
-            AppLanguage.EN -> inst.name
-        }
-        val discussions = (selectedInstitutionDiscussions as? UiState.Success)?.data ?: emptyList()
-        var discussionInput by remember(inst.id) { mutableStateOf("") }
-
-        ModalBottomSheet(
-            onDismissRequest = {
+        InstitutionDetailSheet(
+            inst = selectedInstitution,
+            currentUserId = currentUserId,
+            isAdmin = isAdmin,
+            language = language,
+            strings = strings,
+            extStrings = extStrings,
+            p3 = p3,
+            defaultUserUniversity = defaultUserUniversity,
+            defaultUserSpecialization = defaultUserSpecialization,
+            discussionsState = selectedInstitutionDiscussions,
+            mentorshipRequestsState = selectedInstitutionMentorshipRequests,
+            onToggleFollowInstitution = onToggleFollowInstitution,
+            onPostInstitutionDiscussion = onPostInstitutionDiscussion,
+            onDeleteInstitutionDiscussion = onDeleteInstitutionDiscussion,
+            onSubmitMentorshipRequest = onSubmitMentorshipRequest,
+            onReviewMentorshipRequest = onReviewMentorshipRequest,
+            onCancelMentorshipRequest = onCancelMentorshipRequest,
+            onDismiss = {
                 onSelectInstitutionForDiscussion(null)
                 selectedInstitutionId = null
-            },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                contentPadding = PaddingValues(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                item {
-                    Text(localizedName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("${inst.type} • ${inst.city}, ${inst.country}", style = MaterialTheme.typography.bodySmall, color = CyanAccent)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(inst.description, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(strings.exploreAnnouncement, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text(inst.announcement, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                    if (inst.opportunities.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(strings.exploreOpportunities, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        inst.opportunities.forEach { opp ->
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
-                                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = EmeraldSuccess, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(opp, style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedButton(onClick = { onToggleFollowInstitution(inst) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (following) "${strings.exploreFollowing} (${inst.followerUids.size})" else "${strings.exploreFollow} (${inst.followerUids.size})")
-                    }
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-                    Text(extStrings.institutionDiscussionTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                }
-
-                if (discussions.isEmpty()) {
-                    item {
-                        Text(extStrings.institutionDiscussionEmpty, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                } else {
-                    items(discussions, key = { it.id }) { msg ->
-                        GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(10.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(msg.authorName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = CyanAccent)
-                                if (msg.authorId == currentUserId) {
-                                    IconButton(onClick = { onDeleteInstitutionDiscussion(inst.id, msg.id) }, modifier = Modifier.size(28.dp)) {
-                                        Icon(Icons.Filled.Delete, contentDescription = null, tint = RoseError, modifier = Modifier.size(16.dp))
-                                    }
-                                }
-                            }
-                            Text(msg.text, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-
-                item {
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = discussionInput,
-                            onValueChange = { discussionInput = it },
-                            placeholder = { Text(extStrings.institutionDiscussionHint) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            enabled = discussionInput.trim().isNotEmpty(),
-                            onClick = {
-                                onPostInstitutionDiscussion(inst.id, discussionInput) {
-                                    discussionInput = ""
-                                }
-                            }
-                        ) { Text(extStrings.institutionDiscussionSend) }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Button(
-                        onClick = {
-                            onSelectInstitutionForDiscussion(null)
-                            selectedInstitutionId = null
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(strings.closeText) }
-                }
             }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DynamicFacetFilters(
+    firstLabel: String,
+    firstOptions: List<String>,
+    firstSelected: String?,
+    onFirstSelect: (String?) -> Unit,
+    secondLabel: String,
+    secondOptions: List<String>,
+    secondSelected: String?,
+    onSecondSelect: (String?) -> Unit,
+    thirdLabel: String = "",
+    thirdOptions: List<String> = emptyList(),
+    thirdSelected: String? = null,
+    onThirdSelect: (String?) -> Unit = {},
+    clearLabel: String,
+    onClear: () -> Unit
+) {
+    val hasActiveFilter = firstSelected != null || secondSelected != null || thirdSelected != null
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (firstOptions.isNotEmpty()) {
+            FacetRow(label = firstLabel, options = firstOptions, selected = firstSelected, onSelect = onFirstSelect)
+        }
+        if (secondOptions.isNotEmpty()) {
+            FacetRow(label = secondLabel, options = secondOptions, selected = secondSelected, onSelect = onSecondSelect)
+        }
+        if (thirdOptions.isNotEmpty()) {
+            FacetRow(label = thirdLabel, options = thirdOptions, selected = thirdSelected, onSelect = onThirdSelect)
+        }
+        if (hasActiveFilter) {
+            TextButton(
+                onClick = onClear,
+                modifier = Modifier.testTag("explore_clear_filters_button")
+            ) {
+                Text(clearLabel)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FacetRow(
+    label: String,
+    options: List<String>,
+    selected: String?,
+    onSelect: (String?) -> Unit
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (label.isNotBlank()) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .align(Alignment.CenterVertically)
+                    .padding(end = 2.dp)
+            )
+        }
+        options.forEach { option ->
+            val isSelected = selected != null && selected.equals(option, ignoreCase = true)
+            FilterChip(
+                selected = isSelected,
+                onClick = { onSelect(if (isSelected) null else option) },
+                label = { Text(option, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+            )
         }
     }
 }

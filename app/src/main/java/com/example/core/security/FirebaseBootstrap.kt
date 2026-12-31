@@ -3,6 +3,7 @@ package com.example.core.security
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.example.BuildConfig
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
@@ -11,15 +12,19 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.PersistentCacheSettings
-import com.google.firebase.firestore.firestoreSettings
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.storage.FirebaseStorage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.concurrent.ConcurrentHashMap
 
+private const val FIRESTORE_CACHE_SIZE_BYTES = 50L * 1024L * 1024L // 50 MB bounded LRU
+
+/**
+ * Health report produced by [FirebaseBootstrap.initialize] so the UI can cleanly
+ * decide between Authenticated Cloud mode and Standalone Local mode.
+ */
 data class FirebaseHealthState(
     val isFirebaseReady: Boolean = false,
     val appCheckConfigured: Boolean = false,
@@ -36,7 +41,10 @@ enum class StartupDestination {
     STANDALONE_LOCAL_HOME
 }
 
-object StartupRouterResolver {
+/**
+ * Pure, deterministic startup routing decision helper used by Compose shell and unit tests.
+ */
+object StartupRouteResolver {
     fun resolvePostSplashDestination(
         isFirebaseReady: Boolean,
         hasSignedInUser: Boolean,
@@ -62,15 +70,16 @@ object StartupRouterResolver {
     }
 }
 
-typealias StartupRouteResolver = StartupRouterResolver
+/** Alias matching architecture naming conventions. */
+typealias StartupRouterResolver = StartupRouteResolver
 
 /**
  * Safe Firebase bootstrapper and lazy accessor layer.
- * Ensures missing Google Play Services, invalid Firebase configuration, or offline state
- * never throws uncaught exceptions on the main thread or freezes the Android 14 splash.
+ * Configures explicit Firestore persistent cache settings and prevents uncaught startup errors.
  */
 object FirebaseBootstrap {
     private const val TAG = "FirebaseBootstrap"
+    private val configuredDbIds = mutableSetOf<String>()
 
     private fun logI(msg: String) {
         runCatching { Log.i(TAG, msg) }
@@ -91,10 +100,8 @@ object FirebaseBootstrap {
     private val _healthState = MutableStateFlow(FirebaseHealthState())
     val healthState: StateFlow<FirebaseHealthState> = _healthState.asStateFlow()
 
-    private val configuredDatabases = ConcurrentHashMap.newKeySet<String>()
-
     @Synchronized
-    fun initialize(context: Context, intent: Intent? = null): FirebaseHealthState {
+    fun initialize(context: Context, intent: Intent?): FirebaseHealthState {
         val appContext = context.applicationContext ?: context
         val startMs = System.currentTimeMillis()
         var firebaseReady = false
@@ -113,14 +120,14 @@ object FirebaseBootstrap {
 
             if (app != null) {
                 firebaseReady = true
-                logI("FirebaseApp ready (name=${app.name}, projectId=${app.options.projectId})")
+                logI("FirebaseApp ready (name=${app.name}).")
             } else {
-                lastError = "FirebaseApp.initializeApp returned null (check google-services.json)"
+                lastError = "FirebaseApp.initializeApp returned null."
                 logW(lastError)
             }
         } catch (t: Throwable) {
             lastError = t.localizedMessage ?: t::class.java.simpleName
-            logE("FirebaseApp initialization failed - falling back to local standalone", t)
+            logE("FirebaseApp initialization failed — falling back to local mode", t)
         }
 
         if (firebaseReady) {
@@ -128,6 +135,9 @@ object FirebaseBootstrap {
             authReady = safeFirebaseAuth() != null
             if (!authReady && lastError == null) {
                 lastError = "FirebaseAuth unavailable"
+            }
+            if (BuildConfig.DEBUG && !appCheckReady) {
+                logW("Debug App Check not fully configured; verify Console enforcement.")
             }
         }
 
@@ -141,18 +151,9 @@ object FirebaseBootstrap {
         _healthState.value = state
         logI(
             "Bootstrap complete in ${state.initializedAtMillis}ms: ready=${state.isFirebaseReady}, " +
-                "appCheck=${state.appCheckConfigured}, auth=${state.authAvailable}, err=${state.errorMessage}"
+                "appCheck=${state.appCheckConfigured}, auth=${state.authAvailable}"
         )
         return state
-    }
-
-    private fun configureAppCheckSafely(context: Context, intent: Intent?): Boolean {
-        return runCatching {
-            val clazz = Class.forName("com.example.core.security.AppCheckBootstrap")
-            val instance = clazz.kotlin.objectInstance
-            val method = clazz.getMethod("configure", Context::class.java, Intent::class.java)
-            method.invoke(instance, context, intent) as? Boolean ?: false
-        }.getOrDefault(false)
     }
 
     fun reportRuntimeFailure(reason: String, throwable: Throwable? = null) {
@@ -196,33 +197,31 @@ object FirebaseBootstrap {
         }
     }
 
-    fun safeFirestore(databaseId: String = "(default)"): FirebaseFirestore? {
-        if (!isFirebaseAppInitialized()) return null
-        val normalizedId = databaseId.trim().ifEmpty { "(default)" }
+    @Synchronized
+    fun safeFirestore(databaseId: String): FirebaseFirestore? {
+        if (databaseId.isBlank() || !isFirebaseAppInitialized()) return null
         return try {
-            val db = if (normalizedId == "(default)") {
-                FirebaseFirestore.getInstance()
-            } else {
-                FirebaseFirestore.getInstance(normalizedId)
-            }
-            if (configuredDatabases.add(normalizedId)) {
-                val settings = FirebaseFirestoreSettings.Builder()
-                    .setLocalCacheSettings(
-                        PersistentCacheSettings.newBuilder()
-                            .setSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
-                            .build()
-                    )
-                    .build()
+            val instance = FirebaseFirestore.getInstance(databaseId)
+            if (databaseId !in configuredDbIds) {
                 runCatching {
-                    db.firestoreSettings = settings
-                }.onFailure { t ->
-                    logW("Failed applying Firestore settings for databaseId=$normalizedId", t)
+                    val settings = FirebaseFirestoreSettings.Builder()
+                        .setLocalCacheSettings(
+                            PersistentCacheSettings.newBuilder()
+                                .setSizeBytes(FIRESTORE_CACHE_SIZE_BYTES)
+                                .build()
+                        )
+                        .build()
+                    instance.firestoreSettings = settings
+                    logI("Firestore persistent cache settings configured (50MB).")
+                }.onFailure { err ->
+                    // Safe if Firestore was already started before settings were applied.
+                    logW("Firestore settings already locked: ${err.javaClass.simpleName}")
                 }
+                configuredDbIds.add(databaseId)
             }
-            logI("Using Firestore databaseId=$normalizedId")
-            db
+            instance
         } catch (t: Throwable) {
-            logE("Failed to obtain FirebaseFirestore(databaseId=$normalizedId)", t)
+            logE("Failed to obtain FirebaseFirestore instance", t)
             null
         }
     }
@@ -232,7 +231,7 @@ object FirebaseBootstrap {
         return try {
             FirebaseStorage.getInstance()
         } catch (t: Throwable) {
-            logE("Failed to obtain FirebaseStorage", t)
+            logW("Failed to obtain FirebaseStorage", t)
             null
         }
     }
@@ -242,7 +241,7 @@ object FirebaseBootstrap {
         return try {
             FirebaseFunctions.getInstance()
         } catch (t: Throwable) {
-            logE("Failed to obtain FirebaseFunctions", t)
+            logW("Failed to obtain FirebaseFunctions", t)
             null
         }
     }

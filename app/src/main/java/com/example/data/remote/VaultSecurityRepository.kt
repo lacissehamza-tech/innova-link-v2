@@ -80,49 +80,67 @@ class VaultSecurityRepository(
         attachmentUrls: List<String> = vault.attachmentUrls,
         attachmentHashes: List<String> = vault.attachmentHashes
     ): Result<VaultVersion> {
-        auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val uid = auth?.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val cleanTitle = newTitle.trim().take(160)
         val cleanDesc = newDescription.trim().take(4000)
         if (cleanTitle.length < 3 || cleanDesc.length < 10) {
             return Result.failure(IllegalArgumentException("Title and description are too short."))
         }
-        val nextVersion = (vault.currentVersion.coerceAtLeast(1)) + 1
-        val prevHash = vault.latestVersionHash.takeIf { SecurityHashUtils.isValidSha256Hex(it) }
-            ?: vault.effectiveHash
-        val newHash = SecurityHashUtils.computeChainedVersionHash(
-            vaultId = vault.id,
-            versionNumber = nextVersion,
-            prevHashSha256 = prevHash,
-            title = cleanTitle,
-            description = cleanDesc,
-            attachmentHashes = attachmentHashes,
-            attachmentNames = attachmentNames
-        )
-        val versionRef = db.collection("innovation_vault").document(vault.id)
-            .collection("versions").document("v$nextVersion")
+        val vaultRef = db.collection("innovation_vault").document(vault.id)
         return try {
             val cleanNames = attachmentNames.map { it.trim() }.filter { it.isNotEmpty() }.take(10)
             val cleanUrls = attachmentUrls.map { it.trim() }.filter { it.isNotEmpty() }.take(10)
             val cleanHashes = attachmentHashes.map { it.trim() }.filter { SecurityHashUtils.isValidSha256Hex(it) }.take(10)
+            if (cleanUrls.isNotEmpty() && cleanHashes.size != cleanUrls.size) {
+                return Result.failure(IllegalStateException("Attachment hash count does not match uploaded files."))
+            }
 
-            versionRef.set(
-                mapOf(
-                    "vaultId" to vault.id,
-                    "versionNumber" to nextVersion,
-                    "title" to cleanTitle,
-                    "description" to cleanDesc,
-                    "notes" to notes.trim().take(600),
-                    "attachmentNames" to cleanNames,
-                    "attachmentUrls" to cleanUrls,
-                    "attachmentHashes" to cleanHashes,
-                    "prevHashSha256" to prevHash,
-                    "contentHashSha256" to newHash,
-                    "createdAtServer" to FieldValue.serverTimestamp()
+            val created = db.runTransaction { tx ->
+                val parentSnap = tx.get(vaultRef)
+                if (!parentSnap.exists()) {
+                    throw IllegalStateException("Vault project not found.")
+                }
+                val ownerUid = parentSnap.getString("ownerUid").orEmpty()
+                if (ownerUid != uid) {
+                    throw SecurityException("Only the vault owner can publish a new version.")
+                }
+                val currentVer = (parentSnap.getLong("currentVersion") ?: 1L).toInt().coerceAtLeast(1)
+                val nextVersion = currentVer + 1
+                val prevHash = parentSnap.getString("latestVersionHash")?.takeIf { SecurityHashUtils.isValidSha256Hex(it) }
+                    ?: parentSnap.getString("contentHashSha256")?.takeIf { SecurityHashUtils.isValidSha256Hex(it) }
+                    ?: vault.effectiveHash
+                val newHash = SecurityHashUtils.computeChainedVersionHash(
+                    vaultId = vault.id,
+                    versionNumber = nextVersion,
+                    prevHashSha256 = prevHash,
+                    title = cleanTitle,
+                    description = cleanDesc,
+                    attachmentHashes = cleanHashes,
+                    attachmentNames = cleanNames
                 )
-            ).await()
+                val versionRef = vaultRef.collection("versions").document("v$nextVersion")
+                if (tx.get(versionRef).exists()) {
+                    throw IllegalStateException("Version v$nextVersion already exists and cannot be overwritten.")
+                }
 
-            db.collection("innovation_vault").document(vault.id)
-                .update(
+                tx.set(
+                    versionRef,
+                    mapOf(
+                        "vaultId" to vault.id,
+                        "versionNumber" to nextVersion,
+                        "title" to cleanTitle,
+                        "description" to cleanDesc,
+                        "notes" to notes.trim().take(600),
+                        "attachmentNames" to cleanNames,
+                        "attachmentUrls" to cleanUrls,
+                        "attachmentHashes" to cleanHashes,
+                        "prevHashSha256" to prevHash,
+                        "contentHashSha256" to newHash,
+                        "createdAtServer" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    vaultRef,
                     mapOf(
                         "title" to cleanTitle,
                         "description" to cleanDesc,
@@ -134,9 +152,6 @@ class VaultSecurityRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
-                .await()
-
-            Result.success(
                 VaultVersion(
                     id = versionRef.id,
                     vaultId = vault.id,
@@ -151,11 +166,13 @@ class VaultSecurityRepository(
                     contentHashSha256 = newHash,
                     createdAtServer = Timestamp.now()
                 )
-            )
+            }.await()
+
+            Result.success(created)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, versionRef.path)
+            handleFirestoreError(e, OperationType.CREATE, vaultRef.path)
             Result.failure(e)
         }
     }
@@ -197,28 +214,44 @@ class VaultSecurityRepository(
         val query = referenceOrHash.trim()
         if (query.length < 6) return Result.success(null)
         return try {
-            val publicSnap = db.collection("innovation_vault")
-                .whereEqualTo("accessLevel", "PUBLIC")
-                .get()
-                .await()
-            val ownSnap = db.collection("innovation_vault")
-                .whereEqualTo("ownerUid", currentUid)
-                .get()
-                .await()
-            val candidates = (
-                publicSnap.toObjects(VaultProject::class.java) +
-                    ownSnap.toObjects(VaultProject::class.java)
-                ).distinctBy { it.id }
+            val ownList = runCatching {
+                db.collection("innovation_vault")
+                    .whereEqualTo("ownerUid", currentUid)
+                    .get()
+                    .await()
+                    .toObjects(VaultProject::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }.getOrDefault(emptyList())
+
+            val coInventorList = runCatching {
+                db.collection("innovation_vault")
+                    .whereArrayContains("coInventorUids", currentUid)
+                    .get()
+                    .await()
+                    .toObjects(VaultProject::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }.getOrDefault(emptyList())
+
+            val publicList = runCatching {
+                db.collection("innovation_vault")
+                    .whereEqualTo("accessLevel", "PUBLIC")
+                    .get()
+                    .await()
+                    .toObjects(VaultProject::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }.getOrDefault(emptyList())
+
+            val candidates = (ownList + coInventorList + publicList).distinctBy { it.id }
 
             val matched = candidates.firstOrNull { project ->
-                project.referenceCode.equals(query, ignoreCase = true) ||
-                    project.contentHashSha256.equals(query, ignoreCase = true) ||
-                    project.latestVersionHash.equals(query, ignoreCase = true)
+                val matchesRef = project.referenceCode.equals(query, ignoreCase = true)
+                val matchesPrimaryHash = project.contentHashSha256.equals(query, ignoreCase = true)
+                val matchesLatestHash = project.latestVersionHash.equals(query, ignoreCase = true)
+                val hasValidHash = SecurityHashUtils.isValidSha256Hex(project.effectiveHash)
+                hasValidHash && (matchesRef || matchesPrimaryHash || matchesLatestHash)
             }
             Result.success(matched)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, "innovation_vault")
             Result.failure(e)
         }
     }

@@ -34,7 +34,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -61,9 +61,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -332,11 +333,12 @@ fun MessagesScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
+                TextField(
                     value = chatTitle,
                     onValueChange = { chatTitle = it },
                     label = { Text(strings.messagesChatTitleHint) },
                     singleLine = true,
+                    colors = com.example.ui.theme.innovaFloatingFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (profiles.isNotEmpty()) {
@@ -640,7 +642,6 @@ private fun ChatThreadView(
                 onClick = { activeCallSheetSession = liveCall },
                 shape = RoundedCornerShape(16.dp),
                 color = EmeraldSuccess.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, EmeraldSuccess.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -997,12 +998,12 @@ private fun ChatThreadView(
                     tint = if (isRecording) RoseError else MaterialTheme.colorScheme.onSurface
                 )
             }
-            OutlinedTextField(
+            TextField(
                 value = messageText,
                 onValueChange = { messageText = it },
                 placeholder = { Text(strings.messagesInputHint) },
                 singleLine = true,
-                shape = RoundedCornerShape(20.dp),
+                colors = com.example.ui.theme.innovaFloatingFieldColors(),
                 modifier = Modifier
                     .weight(1f)
                     .testTag("chat_message_input")
@@ -1029,6 +1030,8 @@ private fun ChatThreadView(
     if (sheetSession != null && sheetSession.status != CallStatus.ENDED.name) {
         ModalBottomSheet(
             onDismissRequest = { activeCallSheetSession = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ) {
             Column(
@@ -1090,12 +1093,11 @@ private fun ChatThreadView(
                     Text(strings.callJoinRoomButton, color = Color.White, fontWeight = FontWeight.Bold)
                 }
 
-                OutlinedButton(
+                TextButton(
                     onClick = {
                         onUpdateCallStatus(conversation.id, sheetSession.id, CallStatus.ENDED)
                         activeCallSheetSession = null
                     },
-                    border = BorderStroke(1.dp, RoseError),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)

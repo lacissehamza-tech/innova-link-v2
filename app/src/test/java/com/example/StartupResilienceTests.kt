@@ -123,7 +123,7 @@ class StartupResilienceTests {
         val defaults = AppPreferences()
         assertEquals(AppLanguage.AR, defaults.language)
         assertTrue(defaults.language.isRtl)
-        assertEquals(ThemeMode.SYSTEM, defaults.themeMode)
+        assertEquals(ThemeMode.LIGHT, defaults.themeMode)
         assertEquals(ProfileType.STUDENT, defaults.pendingRole)
         assertEquals(0, defaults.hubColorIndex)
         assertNull(defaults.pendingFcmToken)

@@ -24,7 +24,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 data class AppPreferences(
     val language: AppLanguage = AppLanguage.AR,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
     val biometricEnabled: Boolean = false,
     val aiConsentGranted: Boolean = false,
     val analyticsOptIn: Boolean = false,
@@ -68,7 +68,7 @@ class PreferencesManager(private val context: Context) {
         .map { prefs ->
             AppPreferences(
                 language = AppLanguage.fromCode(prefs[Keys.LANGUAGE]),
-                themeMode = ThemeMode.safeValueOf(prefs[Keys.THEME_MODE]),
+                themeMode = prefs[Keys.THEME_MODE]?.let { ThemeMode.safeValueOf(it) } ?: ThemeMode.LIGHT,
                 biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false,
                 aiConsentGranted = prefs[Keys.AI_CONSENT] ?: false,
                 analyticsOptIn = prefs[Keys.ANALYTICS_OPT_IN] ?: false,
@@ -140,5 +140,66 @@ class PreferencesManager(private val context: Context) {
             it.remove(Keys.PENDING_EMAIL)
             it.remove(Keys.PENDING_TIMESTAMP_MS)
         }
+    }
+
+    /**
+     * Clears session- and user-scoped flags on sign-out/account deletion while preserving
+     * neutral device-wide UI preferences (language, theme mode).
+     */
+    suspend fun clearSessionScopedPreferences() {
+        context.dataStore.edit {
+            it.remove(Keys.PENDING_DISPLAY_NAME)
+            it.remove(Keys.PENDING_ROLE)
+            it.remove(Keys.PENDING_UNIVERSITY)
+            it.remove(Keys.PENDING_SPECIALIZATION)
+            it.remove(Keys.PENDING_EMAIL)
+            it.remove(Keys.PENDING_TIMESTAMP_MS)
+            it.remove(Keys.PENDING_FCM_TOKEN)
+            it.remove(Keys.AI_CONSENT)
+            it.remove(Keys.ANALYTICS_OPT_IN)
+            it.remove(Keys.BIOMETRIC_ENABLED)
+        }
+    }
+
+    private fun savedPostsKey(uid: String) =
+        stringPreferencesKey("saved_posts_${uid.trim().replace(Regex("[^A-Za-z0-9_-]"), "_")}")
+
+    fun savedPostIdsFlow(uid: String): Flow<Set<String>> {
+        if (uid.isBlank()) return kotlinx.coroutines.flow.flowOf(emptySet())
+        val key = savedPostsKey(uid)
+        return context.dataStore.data
+            .catch { emit(emptyPreferences()) }
+            .map { prefs ->
+                prefs[key]
+                    ?.split(',')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.toSet()
+                    ?: emptySet()
+            }
+    }
+
+    suspend fun toggleSavedPost(uid: String, postId: String): Boolean {
+        if (uid.isBlank() || postId.isBlank()) return false
+        val key = savedPostsKey(uid)
+        var nowSaved = false
+        context.dataStore.edit { prefs ->
+            val current = prefs[key]
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            if (current.contains(postId)) {
+                current.remove(postId)
+                nowSaved = false
+            } else {
+                current.add(postId)
+                nowSaved = true
+            }
+            if (current.isEmpty()) prefs.remove(key)
+            else prefs[key] = current.take(200).joinToString(",")
+        }
+        return nowSaved
     }
 }

@@ -1,19 +1,15 @@
 package com.example.ui.theme
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -41,9 +37,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldColors
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -51,12 +48,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -68,88 +63,109 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.i18n.LocalAppStrings
 
+/**
+ * Full-screen continuous Space Black & Deep Navy cosmic backdrop.
+ * Soft balanced glows of Electric Blue, Neon Cyan, Luminous Orange, and subtle Violet.
+ * Static by default to preserve battery on mid-range devices.
+ */
 @Composable
 fun InnovaAmbientBackdrop(
     modifier: Modifier = Modifier,
-    animateOrbs: Boolean = true,
+    animateOrbs: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
-    val baseBg = MaterialTheme.colorScheme.background
-    val transition = rememberInfiniteTransition(label = "ambient_aurora")
-    val drift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 9000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "aurora_drift"
-    )
-    val t = if (animateOrbs) drift else 0.4f
+    val baseBg = if (isDark) SpaceBlack else LightBackground
+
+    val t = if (animateOrbs) {
+        val transition = rememberInfiniteTransition(label = "cosmic_aurora")
+        val drift by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 16000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "aurora_drift"
+        )
+        drift
+    } else {
+        0.4f
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(baseBg)
+            .background(
+                if (isDark) {
+                    Brush.verticalGradient(listOf(SpaceBlack, DeepNavy, Color(0xFF050B18), SpaceBlack))
+                } else {
+                    Brush.verticalGradient(listOf(Color.White, LightBackground, Color(0xFFEEF4FC), Color.White))
+                }
+            )
             .drawBehind {
                 val w = size.width
                 val h = size.height
 
-                // Electric Blue orb (top-start)
-                val blueCenter = Offset(w * (0.15f + 0.12f * t), h * (0.12f + 0.05f * t))
+                // Electric Blue upper cosmic bloom
+                val blueCenter = Offset(w * (0.16f + 0.06f * t), h * 0.06f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            ElectricBlue.copy(alpha = if (isDark) 0.24f else 0.12f),
+                            ElectricBluePrimary.copy(alpha = if (isDark) 0.24f else 0.10f),
+                            NeonCyan.copy(alpha = if (isDark) 0.06f else 0.02f),
                             Color.Transparent
                         ),
                         center = blueCenter,
-                        radius = w * 0.72f
+                        radius = w * 0.92f
                     ),
                     center = blueCenter,
-                    radius = w * 0.72f
+                    radius = w * 0.92f
                 )
 
-                // Emerald Green orb (mid-end)
-                val emeraldCenter = Offset(w * (0.88f - 0.10f * t), h * (0.34f + 0.06f * t))
+                // Neon Cyan subtle horizon light
+                val cyanCenter = Offset(w * (0.86f - 0.05f * t), h * 0.34f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            EmeraldBrand.copy(alpha = if (isDark) 0.20f else 0.10f),
-                            Color.Transparent
-                        ),
-                        center = emeraldCenter,
-                        radius = w * 0.68f
-                    ),
-                    center = emeraldCenter,
-                    radius = w * 0.68f
-                )
-
-                // Cyan orb (lower-start)
-                val cyanCenter = Offset(w * (0.25f + 0.15f * t), h * (0.84f - 0.06f * t))
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            CyanAccent.copy(alpha = if (isDark) 0.16f else 0.09f),
+                            NeonCyan.copy(alpha = if (isDark) 0.10f else 0.05f),
                             Color.Transparent
                         ),
                         center = cyanCenter,
-                        radius = w * 0.65f
+                        radius = w * 0.72f
                     ),
                     center = cyanCenter,
-                    radius = w * 0.65f
+                    radius = w * 0.72f
                 )
 
-                // Subtle futuristic geometric arc
-                drawArc(
-                    color = (if (isDark) CyanAccent else ElectricBlue).copy(alpha = if (isDark) 0.06f else 0.05f),
-                    startAngle = -35f,
-                    sweepAngle = 140f,
-                    useCenter = false,
-                    topLeft = Offset(-w * 0.25f, h * 0.04f),
-                    size = androidx.compose.ui.geometry.Size(w * 1.25f, w * 1.25f),
-                    style = Stroke(width = 1.5.dp.toPx())
+                // Luminous Orange warm lower accent glow (very refined)
+                val orangeCenter = Offset(w * 0.12f, h * 0.86f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            LuminousOrange.copy(alpha = if (isDark) 0.11f else 0.05f),
+                            Color.Transparent
+                        ),
+                        center = orangeCenter,
+                        radius = w * 0.68f
+                    ),
+                    center = orangeCenter,
+                    radius = w * 0.68f
+                )
+
+                // Minimal Violet deep-space halo
+                val violetCenter = Offset(w * 0.88f, h * 0.12f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            SubtleViolet.copy(alpha = if (isDark) 0.09f else 0.04f),
+                            Color.Transparent
+                        ),
+                        center = violetCenter,
+                        radius = w * 0.50f
+                    ),
+                    center = violetCenter,
+                    radius = w * 0.50f
                 )
             }
     ) {
@@ -157,80 +173,117 @@ fun InnovaAmbientBackdrop(
     }
 }
 
+/**
+ * Reusable borderless, container-free floating text field palette.
+ * Eliminates traditional rectangular boxes so inputs melt seamlessly into the cosmic backdrop.
+ */
+@Composable
+fun innovaFloatingFieldColors(): TextFieldColors {
+    val isDark = LocalIsDarkTheme.current
+    val textColor = if (isDark) GlassWhite else Color(0xFF0F213B)
+    val hintColor = if (isDark) GlassWhiteMuted else Color(0xFF536C8E)
+    val activeAccent = if (isDark) NeonCyan else MaterialTheme.colorScheme.primary
+    val lightFill = if (isDark) Color.Transparent else Color.White.copy(alpha = 0.82f)
+    return TextFieldDefaults.colors(
+        focusedTextColor = textColor,
+        unfocusedTextColor = textColor,
+        disabledTextColor = hintColor.copy(alpha = 0.6f),
+        focusedContainerColor = lightFill,
+        unfocusedContainerColor = lightFill,
+        disabledContainerColor = lightFill.copy(alpha = 0.4f),
+        errorContainerColor = lightFill,
+        cursorColor = activeAccent,
+        focusedIndicatorColor = activeAccent,
+        unfocusedIndicatorColor = activeAccent.copy(alpha = 0.22f),
+        disabledIndicatorColor = Color.Transparent,
+        focusedLabelColor = activeAccent,
+        unfocusedLabelColor = hintColor,
+        focusedLeadingIconColor = activeAccent,
+        unfocusedLeadingIconColor = hintColor,
+        focusedTrailingIconColor = activeAccent,
+        unfocusedTrailingIconColor = hintColor,
+        focusedPlaceholderColor = hintColor.copy(alpha = 0.72f),
+        unfocusedPlaceholderColor = hintColor.copy(alpha = 0.72f)
+    )
+}
+
+/**
+ * Floating borderless layout primitive (replaces legacy boxed cards across all screens).
+ * Zero rectangular boxes, zero borders, zero dividers — content floats directly over the cosmic canvas.
+ */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    cornerRadius: Dp = 22.dp,
-    contentPadding: PaddingValues = PaddingValues(16.dp),
+    cornerRadius: Dp = 0.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
     elevatedGlow: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
-    val shape = RoundedCornerShape(cornerRadius)
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val effectiveRadius = if (cornerRadius > 0.dp) cornerRadius else InnovaRadius.lg
+    val glassShape = RoundedCornerShape(effectiveRadius)
 
     val pressScale by animateFloatAsState(
-        targetValue = if (onClick != null && isPressed) 0.975f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "card_press_scale"
+        targetValue = if (onClick != null && isPressed) 0.985f else 1f,
+        animationSpec = InnovaMotion.pressSpring,
+        label = "float_press_scale"
     )
 
-    val surfaceColor = if (isDark) {
-        DarkSurface.copy(alpha = if (elevatedGlow) 0.90f else 0.80f)
-    } else {
-        LightSurface.copy(alpha = if (elevatedGlow) 0.94f else 0.88f)
-    }
-    val borderBrush = if (isDark) InnovaGradients.GlassBorderDark else InnovaGradients.GlassBorderLight
-    val sheenBrush = if (isDark) InnovaGradients.SpecularSheenDark else InnovaGradients.SpecularSheenLight
-
-    Surface(
+    Column(
         modifier = modifier
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .shadow(
-                elevation = if (elevatedGlow) 14.dp else 8.dp,
-                shape = shape,
-                ambientColor = ElectricBlue.copy(alpha = if (isDark) 0.28f else 0.16f),
-                spotColor = CyanAccent.copy(alpha = if (isDark) 0.24f else 0.14f)
+            .then(
+                if (!isDark) {
+                    Modifier
+                        .clip(glassShape)
+                        .background(Color.White.copy(alpha = 0.76f), glassShape)
+                } else Modifier
             )
-            .clip(shape)
+            .then(
+                if (elevatedGlow) {
+                    Modifier.drawBehind {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    (if (isDark) NeonCyan else ElectricBluePrimary).copy(alpha = if (isDark) 0.08f else 0.05f),
+                                    ElectricBluePrimary.copy(alpha = if (isDark) 0.04f else 0.02f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.22f, size.height * 0.3f),
+                                radius = maxOf(size.width, size.height) * 0.65f
+                            ),
+                            center = Offset(size.width * 0.22f, size.height * 0.3f),
+                            radius = maxOf(size.width, size.height) * 0.65f
+                        )
+                    }
+                } else Modifier
+            )
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
                         interactionSource = interactionSource,
-                        indication = androidx.compose.material3.ripple(),
+                        indication = androidx.compose.material3.ripple(
+                            color = (if (isDark) NeonCyan else ElectricBluePrimary).copy(alpha = 0.16f)
+                        ),
                         onClick = onClick
                     )
                 } else Modifier
-            ),
-        shape = shape,
-        color = surfaceColor,
-        border = BorderStroke(1.dp, borderBrush),
-        tonalElevation = if (elevatedGlow) 4.dp else 2.dp
-    ) {
-        Box(
-            modifier = Modifier
-                .drawBehind {
-                    // Subtle 3D top specular highlight
-                    drawRoundRect(
-                        brush = sheenBrush,
-                        cornerRadius = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx()),
-                        size = size.copy(height = size.height * 0.42f)
-                    )
-                }
-        ) {
-            Column(
-                modifier = Modifier.padding(contentPadding),
-                content = content
             )
-        }
-    }
+            .padding(contentPadding),
+        content = content
+    )
 }
 
+/**
+ * Primary luminous floating action button with Electric Blue -> Neon Cyan -> subtle Luminous Orange glow.
+ * Battery-friendly (no continuous idle animation).
+ */
 @Composable
 fun GradientActionButton(
     text: String,
@@ -240,25 +293,14 @@ fun GradientActionButton(
     isLoading: Boolean = false,
     leadingIcon: (@Composable () -> Unit)? = null
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(InnovaRadius.pill)
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.965f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        targetValue = if (isPressed && enabled) 0.968f else 1f,
+        animationSpec = InnovaMotion.pressSpring,
         label = "btn_press_scale"
-    )
-
-    val transition = rememberInfiniteTransition(label = "btn_shimmer")
-    val shimmerOffset by transition.animateFloat(
-        initialValue = -0.5f,
-        targetValue = 1.5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmer_x"
     )
 
     Button(
@@ -266,74 +308,47 @@ fun GradientActionButton(
         enabled = enabled && !isLoading,
         interactionSource = interactionSource,
         modifier = modifier
-            .height(54.dp)
+            .height(52.dp)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
-            }
-            .shadow(
-                elevation = if (enabled) 12.dp else 0.dp,
-                shape = shape,
-                ambientColor = ElectricBlue.copy(alpha = 0.42f),
-                spotColor = DeepViolet.copy(alpha = 0.42f)
-            ),
+            },
         shape = shape,
         contentPadding = PaddingValues(0.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Color.Transparent,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant
+            disabledContainerColor = Color.Transparent
         )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    brush = if (enabled) InnovaGradients.PrimaryVivid else Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.surfaceVariant,
-                            MaterialTheme.colorScheme.surfaceVariant
-                        )
-                    ),
-                    shape = shape
-                )
-                .drawBehind {
-                    if (enabled && !isLoading) {
-                        // Softened 3D glass rim
-                        drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                listOf(Color.White.copy(alpha = 0.18f), Color.Transparent)
-                            ),
-                            cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
-                            size = size.copy(height = size.height * 0.42f)
-                        )
-                        // Subtle moving sheen highlight
-                        val sheenX = size.width * shimmerOffset
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = 0.11f),
-                                    Color.Transparent
-                                ),
-                                startX = sheenX - size.width * 0.25f,
-                                endX = sheenX + size.width * 0.25f
+                    brush = if (enabled) {
+                        Brush.horizontalGradient(listOf(ElectricBluePrimary, NeonCyan))
+                    } else {
+                        Brush.horizontalGradient(
+                            listOf(
+                                GlassWhiteMuted.copy(alpha = 0.18f),
+                                GlassWhiteMuted.copy(alpha = 0.12f)
                             )
                         )
-                    }
-                },
+                    },
+                    shape = shape
+                ),
             contentAlignment = Alignment.Center
         ) {
             if (isLoading) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(22.dp),
-                    color = Color.White,
+                    color = SpaceBlack,
                     strokeWidth = 2.5.dp
                 )
             } else {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 20.dp)
+                    modifier = Modifier.padding(horizontal = 24.dp)
                 ) {
                     if (leadingIcon != null) {
                         leadingIcon()
@@ -342,8 +357,8 @@ fun GradientActionButton(
                     Text(
                         text = text,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Bold
+                        color = if (enabled) SpaceBlack else GlassWhiteMuted,
+                        fontWeight = FontWeight.ExtraBold
                     )
                 }
             }
@@ -351,6 +366,9 @@ fun GradientActionButton(
     }
 }
 
+/**
+ * Floating 3D-feel holographic icon with soft radial cosmic light halo — ZERO square box, ZERO border.
+ */
 @Composable
 fun NeonIconContainer(
     icon: ImageVector,
@@ -358,25 +376,24 @@ fun NeonIconContainer(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     size: Dp = 42.dp,
-    iconSize: Dp = 22.dp
+    iconSize: Dp = 24.dp
 ) {
-    val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = modifier
             .size(size)
-            .shadow(
-                elevation = 6.dp,
-                shape = shape,
-                ambientColor = accent.copy(alpha = 0.35f),
-                spotColor = accent.copy(alpha = 0.35f)
-            )
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(accent.copy(alpha = 0.26f), accent.copy(alpha = 0.10f))
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accent.copy(alpha = 0.30f),
+                            accent.copy(alpha = 0.08f),
+                            Color.Transparent
+                        ),
+                        radius = this.size.minDimension * 0.62f
+                    ),
+                    radius = this.size.minDimension * 0.62f
                 )
-            )
-            .border(1.dp, accent.copy(alpha = 0.45f), shape),
+            },
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -388,48 +405,58 @@ fun NeonIconContainer(
     }
 }
 
+/**
+ * Floating INNOVA LINK emblem with soft Electric Blue / Neon Cyan cosmic glow — NO white box.
+ */
 @Composable
 fun InnovaLogoMark(
     modifier: Modifier = Modifier,
     size: Dp = 64.dp,
-    animatePulse: Boolean = true,
+    animatePulse: Boolean = false,
     showWordmark: Boolean = size >= 72.dp
 ) {
-    val transition = rememberInfiniteTransition(label = "logo_pulse")
-    val glowAlpha by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.65f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glow_alpha"
-    )
-    val effectiveAlpha = if (animatePulse) glowAlpha else 0.40f
-    val logoShape = RoundedCornerShape(percent = 22)
-    val innerPad = if (size >= 80.dp) 6.dp else 3.dp
-    val resId = if (showWordmark) R.drawable.innova_link_logo else R.drawable.innova_link_fg
+    val effectiveAlpha = if (animatePulse) {
+        val transition = rememberInfiniteTransition(label = "logo_pulse")
+        val glowAlpha by transition.animateFloat(
+            initialValue = 0.30f,
+            targetValue = 0.58f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(2600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "glow_alpha"
+        )
+        glowAlpha
+    } else {
+        0.42f
+    }
 
     Box(
         modifier = modifier
             .size(size)
-            .shadow(
-                elevation = if (size >= 80.dp) 12.dp else 4.dp,
-                shape = logoShape,
-                ambientColor = EmeraldBrand.copy(alpha = 0.28f * effectiveAlpha),
-                spotColor = ElectricBlue.copy(alpha = 0.32f * effectiveAlpha)
-            )
-            .clip(logoShape)
-            .background(Color.White),
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            NeonCyan.copy(alpha = 0.32f * effectiveAlpha),
+                            ElectricBluePrimary.copy(alpha = 0.24f * effectiveAlpha),
+                            LuminousOrange.copy(alpha = 0.12f * effectiveAlpha),
+                            Color.Transparent
+                        ),
+                        radius = this.size.maxDimension * 0.72f
+                    ),
+                    radius = this.size.maxDimension * 0.72f
+                )
+            },
         contentAlignment = Alignment.Center
     ) {
         Image(
-            painter = painterResource(id = resId),
+            painter = painterResource(id = R.drawable.innova_link_fg),
             contentDescription = LocalAppStrings.current.brandName,
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPad)
+                .padding(if (size >= 72.dp) 6.dp else 2.dp)
         )
     }
 }
@@ -439,28 +466,35 @@ fun VerifiedBadge(modifier: Modifier = Modifier) {
     Icon(
         imageVector = Icons.Filled.Verified,
         contentDescription = LocalAppStrings.current.exploreVerified,
-        tint = CyanAccent,
+        tint = NeonCyan,
         modifier = modifier.size(18.dp)
     )
 }
 
+/**
+ * Borderless floating status indicator: luminous micro-dot + crisp text (no rectangular pill box).
+ */
 @Composable
 fun StatusPill(
     text: String,
     color: Color = MaterialTheme.colorScheme.primary,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(50),
-        color = color.copy(alpha = 0.15f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.40f))
+    Row(
+        modifier = modifier.padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
             color = color,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             fontWeight = FontWeight.SemiBold
         )
     }
@@ -474,46 +508,43 @@ fun EmptyStatePanel(
     actionText: String? = null,
     onAction: (() -> Unit)? = null
 ) {
-    GlassCard(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(24.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.img_empty_innovation),
-                contentDescription = title,
-                modifier = Modifier
-                    .size(144.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .border(1.dp, CyanAccent.copy(alpha = 0.35f), RoundedCornerShape(24.dp)),
-                contentScale = ContentScale.Crop
+        Image(
+            painter = painterResource(id = R.drawable.img_empty_innovation),
+            contentDescription = title,
+            modifier = Modifier
+                .size(136.dp)
+                .clip(CircleShape),
+            contentScale = ContentScale.Crop
+        )
+        Spacer(modifier = Modifier.height(18.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        if (actionText != null && onAction != null) {
+            Spacer(modifier = Modifier.height(20.dp))
+            GradientActionButton(
+                text = actionText,
+                onClick = onAction,
+                modifier = Modifier.fillMaxWidth(0.76f)
             )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-            if (actionText != null && onAction != null) {
-                Spacer(modifier = Modifier.height(18.dp))
-                GradientActionButton(
-                    text = actionText,
-                    onClick = onAction,
-                    modifier = Modifier.fillMaxWidth(0.84f)
-                )
-            }
         }
     }
 }
@@ -530,9 +561,9 @@ fun LoadingStatePanel(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         CircularProgressIndicator(
-            color = CyanAccent,
-            trackColor = ElectricBlue.copy(alpha = 0.2f),
-            strokeWidth = 3.dp
+            color = NeonCyan,
+            trackColor = ElectricBluePrimary.copy(alpha = 0.22f),
+            strokeWidth = 2.5.dp
         )
         Spacer(modifier = Modifier.height(12.dp))
         Text(
@@ -550,32 +581,28 @@ fun ErrorStateBanner(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = RoseError.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, RoseError.copy(alpha = 0.38f))
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Filled.ErrorOutline,
-                contentDescription = null,
-                tint = RoseError
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f)
-            )
-            if (onRetry != null) {
-                TextButton(onClick = onRetry) {
-                    Text(strings.retryText, color = RoseError, fontWeight = FontWeight.Bold)
-                }
+        Icon(
+            imageVector = Icons.Filled.ErrorOutline,
+            contentDescription = null,
+            tint = LuminousOrange,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f)
+        )
+        if (onRetry != null) {
+            TextButton(onClick = onRetry) {
+                Text(strings.retryText, color = NeonCyan, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -584,29 +611,24 @@ fun ErrorStateBanner(
 @Composable
 fun OfflineStatusBanner(modifier: Modifier = Modifier) {
     val strings = LocalAppStrings.current
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = AmberWarning.copy(alpha = 0.16f),
-        border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.4f))
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Filled.CloudOff,
-                contentDescription = null,
-                tint = AmberWarning,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = strings.offlineBannerText,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
+        Icon(
+            imageVector = Icons.Filled.CloudOff,
+            contentDescription = null,
+            tint = LuminousOrange,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = strings.offlineBannerText,
+            style = MaterialTheme.typography.labelMedium,
+            color = LuminousOrangeSoft
+        )
     }
 }
 
@@ -619,10 +641,10 @@ fun AvatarBadge(
     Box(
         modifier = modifier
             .size(size)
-            .shadow(4.dp, CircleShape, ambientColor = ElectricBlue.copy(alpha = 0.3f))
             .clip(CircleShape)
-            .background(InnovaGradients.ElectricViolet)
-            .border(1.5.dp, CyanAccent.copy(alpha = 0.65f), CircleShape),
+            .background(
+                Brush.linearGradient(listOf(ElectricBluePrimary, SubtleViolet, NeonCyan))
+            ),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -638,20 +660,16 @@ fun AvatarBadge(
 fun QrMatrixCanvas(
     matrix: com.example.core.security.QrCodeGenerator.QrMatrix,
     modifier: Modifier = Modifier,
-    darkColor: Color = Color(0xFF0A161E),
+    darkColor: Color = SpaceBlack,
     lightColor: Color = Color.White
 ) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = lightColor,
-        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.45f))
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(lightColor)
+            .padding(10.dp)
     ) {
-        androidx.compose.foundation.Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(10.dp)
-        ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
             val moduleCount = matrix.size.coerceAtLeast(1)
             val moduleSize = minOf(size.width, size.height) / moduleCount.toFloat()
             val offsetX = (size.width - moduleSize * moduleCount) / 2f
@@ -662,7 +680,7 @@ fun QrMatrixCanvas(
                         drawRect(
                             color = darkColor,
                             topLeft = Offset(offsetX + c * moduleSize, offsetY + r * moduleSize),
-                            size = androidx.compose.ui.geometry.Size(moduleSize + 0.35f, moduleSize + 0.35f)
+                            size = Size(moduleSize + 0.35f, moduleSize + 0.35f)
                         )
                     }
                 }
@@ -686,9 +704,9 @@ fun ProfileCompletenessBar(
     )
     val percent = (clamped * 100).toInt()
     val accent = when {
-        percent >= 90 -> EmeraldSuccess
-        percent >= 60 -> CyanAccent
-        else -> AmberWarning
+        percent >= 90 -> NeonCyan
+        percent >= 60 -> ElectricBluePrimary
+        else -> LuminousOrange
     }
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -700,7 +718,7 @@ fun ProfileCompletenessBar(
                 text = if (percent >= 100) completeLabel else title,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onBackground
             )
             Text(
                 text = "$percent%",
@@ -713,20 +731,17 @@ fun ProfileCompletenessBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(8.dp)
+                .height(3.dp)
                 .clip(RoundedCornerShape(50))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                .background(GlassWhiteMuted.copy(alpha = 0.16f))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(animated)
-                    .height(8.dp)
+                    .height(3.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(
-                        Brush.horizontalGradient(listOf(ElectricBlue, accent))
-                    )
+                    .background(Brush.horizontalGradient(listOf(ElectricBluePrimary, accent)))
             )
         }
     }
 }
-

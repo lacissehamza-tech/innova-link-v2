@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="innova_splash_bg">#FF07111F</color>
+    <color name="innova_calm_blue">#FF4DA3FF</color>
+    <color name="innova_calm_blue_dark">#FF0E2342</color>
+    <color name="innova_emerald">#FF2DD4BF</color>
+    <color name="innova_crystal_blue">#FF38BDF8</color>
+</resources>
