@@ -21,6 +21,40 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val gsJsonText = providers.fileContents(layout.projectDirectory.file("google-services.json")).asText.orNull
+    val gsClientData = if (!gsJsonText.isNullOrBlank()) {
+      @Suppress("UNCHECKED_CAST")
+      val root = groovy.json.JsonSlurper().parseText(gsJsonText) as? Map<String, Any?>
+      val projectInfo = root?.get("project_info") as? Map<String, Any?>
+      val clients = root?.get("client") as? List<Map<String, Any?>>
+      val targetClient = clients?.firstOrNull { c ->
+        val ci = c["client_info"] as? Map<String, Any?>
+        val aci = ci?.get("android_client_info") as? Map<String, Any?>
+        val pkg = aci?.get("package_name") as? String
+        pkg != null && pkg.equals(applicationId, ignoreCase = true)
+      }
+      val ci = targetClient?.get("client_info") as? Map<String, Any?>
+      val apiKeys = targetClient?.get("api_key") as? List<Map<String, Any?>>
+      mapOf(
+        "appId" to (ci?.get("mobilesdk_app_id") as? String).orEmpty(),
+        "apiKey" to (apiKeys?.firstOrNull()?.get("current_key") as? String).orEmpty(),
+        "projectId" to (projectInfo?.get("project_id") as? String).orEmpty(),
+        "databaseUrl" to (projectInfo?.get("firebase_url") as? String).orEmpty(),
+        "storageBucket" to (projectInfo?.get("storage_bucket") as? String).orEmpty(),
+        "gcmSenderId" to (projectInfo?.get("project_number") as? String).orEmpty()
+      )
+    } else {
+      emptyMap()
+    }
+    fun escapeBuildConfig(v: String): String =
+      "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    buildConfigField("String", "FIREBASE_APP_ID", escapeBuildConfig(gsClientData["appId"].orEmpty()))
+    buildConfigField("String", "FIREBASE_API_KEY", escapeBuildConfig(gsClientData["apiKey"].orEmpty()))
+    buildConfigField("String", "FIREBASE_PROJECT_ID", escapeBuildConfig(gsClientData["projectId"].orEmpty()))
+    buildConfigField("String", "FIREBASE_DATABASE_URL", escapeBuildConfig(gsClientData["databaseUrl"].orEmpty()))
+    buildConfigField("String", "FIREBASE_STORAGE_BUCKET", escapeBuildConfig(gsClientData["storageBucket"].orEmpty()))
+    buildConfigField("String", "FIREBASE_GCM_SENDER_ID", escapeBuildConfig(gsClientData["gcmSenderId"].orEmpty()))
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
