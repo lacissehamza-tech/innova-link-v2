@@ -102,6 +102,7 @@ import com.example.core.i18n.LocalAppLanguage
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.i18n.authAccountStringsFor
 import com.example.core.network.NetworkMonitor
+import com.example.core.network.NetworkState
 import com.example.core.security.BiometricHelper
 import com.example.core.security.FirebaseBootstrap
 import com.example.core.security.StartupDestination
@@ -193,9 +194,10 @@ fun InnovaLinkRootApp(
     val prefs by preferencesManager.preferencesFlow.collectAsStateWithLifecycle(initialValue = AppPreferences())
     val healthState by FirebaseBootstrap.healthState.collectAsStateWithLifecycle()
     val networkMonitor = remember(context) { NetworkMonitor(context) }
-    val isOnline by networkMonitor.isOnline.collectAsStateWithLifecycle(
-        initialValue = networkMonitor.isCurrentlyOnline()
+    val networkState by networkMonitor.networkState.collectAsStateWithLifecycle(
+        initialValue = networkMonitor.currentNetworkState()
     )
+    val isOnline = networkState.isOnline
 
     val darkTheme = when (prefs.themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -216,8 +218,8 @@ fun InnovaLinkRootApp(
     var biometricUnlocked by remember(currentUser?.uid) { mutableStateOf(enteredAuthFlow) }
     val rootAuthStrings = remember(prefs.language) { authAccountStringsFor(prefs.language) }
 
-    LaunchedEffect(Unit) {
-        if (!healthState.isFirebaseReady) {
+    LaunchedEffect(isOnline, networkState.transport) {
+        if (isOnline && !healthState.isFirebaseReady) {
             FirebaseBootstrap.initialize(context, null)
         }
     }
@@ -331,6 +333,12 @@ fun InnovaLinkRootApp(
                             isAuthCompleting = false
                             explicitAuthRequested = false
                             isGuestPreview = true
+                        },
+                        onRetryFirebase = {
+                            networkMonitor.refresh()
+                            FirebaseBootstrap.initialize(context, null)
+                            isGuestPreview = false
+                            forceLocalFallback = false
                         }
                     )
                 }
@@ -388,6 +396,12 @@ fun InnovaLinkRootApp(
                                 isAuthCompleting = false
                                 explicitAuthRequested = false
                                 isGuestPreview = true
+                            },
+                            onRetryFirebase = {
+                                networkMonitor.refresh()
+                                FirebaseBootstrap.initialize(context, null)
+                                isGuestPreview = false
+                                forceLocalFallback = false
                             }
                         )
                     } else {
@@ -395,6 +409,9 @@ fun InnovaLinkRootApp(
                             AuthenticatedInnovaShell(
                                 firebaseUser = user,
                                 preferencesManager = preferencesManager,
+                                networkMonitor = networkMonitor,
+                                networkState = networkState,
+                                firebaseError = healthState.errorMessage,
                                 deepLink = deepLink,
                                 initialStatusMessage = pendingVerificationMsg,
                                 onConsumeInitialStatusMessage = { pendingVerificationMsg = null },
@@ -408,9 +425,13 @@ fun InnovaLinkRootApp(
                                     explicitAuthRequested = true
                                     currentUser = null
                                 },
-                                onCloudUnavailableFallback = { reason ->
-                                    FirebaseBootstrap.reportRuntimeFailure(reason)
-                                    forceLocalFallback = true
+                                onRetryCloud = {
+                                    networkMonitor.refresh()
+                                    FirebaseBootstrap.initialize(context, null)
+                                    forceLocalFallback = false
+                                },
+                                onEnterGuestPreview = {
+                                    isGuestPreview = true
                                 }
                             )
                         }
@@ -544,12 +565,16 @@ private fun BiometricLockGateScreen(
 private fun AuthenticatedInnovaShell(
     firebaseUser: FirebaseUser,
     preferencesManager: PreferencesManager,
+    networkMonitor: NetworkMonitor,
+    networkState: NetworkState,
+    firebaseError: String? = null,
     deepLink: NotificationDeepLink? = null,
     initialStatusMessage: String? = null,
     onConsumeInitialStatusMessage: () -> Unit = {},
     onConsumeDeepLink: () -> Unit = {},
     onSignedOut: () -> Unit = {},
-    onCloudUnavailableFallback: (String) -> Unit = {}
+    onRetryCloud: () -> Unit = {},
+    onEnterGuestPreview: () -> Unit = {}
 ) {
     val uid = firebaseUser.uid
     val context = LocalContext.current
@@ -557,17 +582,78 @@ private fun AuthenticatedInnovaShell(
     val isDark = LocalIsDarkTheme.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val networkMonitor = remember(context) { NetworkMonitor(context) }
-    val isOnline by networkMonitor.isOnline.collectAsStateWithLifecycle(
-        initialValue = networkMonitor.isCurrentlyOnline()
-    )
+    val isOnline = networkState.isOnline
+    var firestoreRetryNonce by remember(uid) { mutableIntStateOf(0) }
 
     val databaseId = remember(context) { context.getString(R.string.firestore_database_id) }
-    val firestore = remember(uid, databaseId) { FirebaseBootstrap.safeFirestore(databaseId) }
+    val firestore = remember(uid, databaseId, firestoreRetryNonce) {
+        FirebaseBootstrap.safeFirestore(databaseId)
+    }
     if (firestore == null) {
-        LaunchedEffect(uid) {
-            Log.e(TAG, "Firestore instance unavailable for uid=$uid; switching to local standalone mode")
-            onCloudUnavailableFallback("Cloud database unavailable")
+        InnovaAmbientBackdrop {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                GlassCard(
+                    modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
+                    elevatedGlow = true
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        InnovaLogoMark(size = 88.dp, animatePulse = false, showWordmark = true)
+                        if (!isOnline) {
+                            OfflineStatusBanner(
+                                onRetry = {
+                                    networkMonitor.refresh()
+                                    onRetryCloud()
+                                    firestoreRetryNonce += 1
+                                }
+                            )
+                        }
+                        // Clearly separate internet absence from Firebase initialization failure.
+                        ErrorStateBanner(
+                            message = if (!isOnline) {
+                                strings.offlineBannerText
+                            } else {
+                                firebaseError?.takeIf { it.isNotBlank() } ?: strings.guestCloudRequiresSignIn
+                            },
+                            onRetry = {
+                                networkMonitor.refresh()
+                                onRetryCloud()
+                                firestoreRetryNonce += 1
+                            }
+                        )
+                        GradientActionButton(
+                            text = strings.retryText,
+                            onClick = {
+                                networkMonitor.refresh()
+                                onRetryCloud()
+                                firestoreRetryNonce += 1
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("cloud_unavailable_retry_button")
+                        )
+                        OutlinedButton(
+                            onClick = onEnterGuestPreview,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("cloud_unavailable_guest_button")
+                        ) {
+                            Text(strings.authGuestPreviewButton)
+                        }
+                    }
+                }
+            }
         }
         return
     }
@@ -752,9 +838,20 @@ private fun AuthenticatedInnovaShell(
         }
     }
 
-    LaunchedEffect(isOnline) {
+    var wasOffline by remember(uid) { mutableStateOf(!isOnline) }
+    var lastTransport by remember(uid) { mutableStateOf(networkState.transport) }
+    LaunchedEffect(isOnline, networkState.transport) {
         if (isOnline) {
+            val transportChanged = lastTransport != networkState.transport
+            lastTransport = networkState.transport
             OutboxSyncScheduler.enqueue(context)
+            if (wasOffline || transportChanged) {
+                wasOffline = false
+                mainViewModel.retryProvisioning()
+            }
+        } else {
+            wasOffline = true
+            lastTransport = networkState.transport
         }
     }
 
@@ -952,7 +1049,12 @@ private fun AuthenticatedInnovaShell(
                     Column(modifier = Modifier.weight(1f)) {
                         if (!isOnline) {
                             OfflineStatusBanner(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                onRetry = {
+                                    onRetryCloud()
+                                    OutboxSyncScheduler.enqueue(context)
+                                    mainViewModel.retryProvisioning()
+                                }
                             )
                         }
                         if (isEmailPasswordUser && !isEmailVerified && !verifyBannerDismissed) {
@@ -1171,8 +1273,9 @@ private fun AuthenticatedInnovaShell(
                                         onMarkNotificationsRead = mainViewModel::markNotificationsRead,
                                         onSeedEcosystem = mainViewModel::seedUniversityEcosystem,
                                         onRetryFeed = {
+                                            onRetryCloud()
                                             OutboxSyncScheduler.enqueue(context)
-                                            mainViewModel.refreshAllStreams()
+                                            mainViewModel.retryProvisioning()
                                         },
                                         syncChipStatus = currentSyncChipStatus,
                                         onNotifySnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }

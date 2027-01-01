@@ -43,7 +43,7 @@ class MainActivity : FragmentActivity() {
 
         // Safe Firebase/AppCheck bootstrap — failures never crash or stall startup
         val health = FirebaseBootstrap.initialize(this, intent)
-        Log.i(TAG, "FirebaseBootstrap result: ready=${health.isFirebaseReady}")
+        Log.i(TAG, "FirebaseBootstrap result: ready=${health.isFirebaseReady}, appCheck=${health.appCheckConfigured}, auth=${health.authAvailable}, error=${health.errorMessage}")
 
         runCatching { NotificationHelper.ensureNotificationChannel(this) }
             .onFailure { Log.w(TAG, "Notification channel setup failed", it) }

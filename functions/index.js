@@ -10,9 +10,9 @@ const logger = require("firebase-functions/logger");
 
 initializeApp();
 
-const DATABASE_ID = "ai-studio-android-innovali-ac0436ad-f82d-4934-950c-56a380d1575d";
+const DATABASE_ID = "(default)";
 const CHANNEL_ID = "innova_link_updates";
-const db = getFirestore(DATABASE_ID);
+const db = DATABASE_ID === "(default)" ? getFirestore() : getFirestore(DATABASE_ID);
 
 // ============================================================================
 // SHARED HELPERS: FCM MULTICAST & ADMIN VERIFICATION

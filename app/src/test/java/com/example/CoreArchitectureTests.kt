@@ -32,7 +32,7 @@ class CoreArchitectureTests {
     @Test
     fun startupRouterResolver_routesAllStatesDeterministically() {
         assertEquals(
-            StartupDestination.STANDALONE_LOCAL_HOME,
+            StartupDestination.AUTH,
             StartupRouterResolver.resolvePostSplashDestination(
                 isFirebaseReady = false,
                 hasSignedInUser = false,

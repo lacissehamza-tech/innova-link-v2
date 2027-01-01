@@ -260,6 +260,13 @@ interface OutboxDao {
     @Query("SELECT COUNT(*) FROM outbox_operations WHERE ownerUid = :ownerUid AND syncState IN ('PENDING', 'FAILED', 'CONFLICT')")
     fun observePendingCount(ownerUid: String): Flow<Int>
 
+    @Query("SELECT * FROM outbox_operations WHERE ownerUid = :ownerUid AND collectionPath = :collectionPath AND documentId = :documentId AND syncState IN ('PENDING', 'FAILED') LIMIT 1")
+    suspend fun findPendingByTarget(
+        ownerUid: String,
+        collectionPath: String,
+        documentId: String
+    ): OutboxEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun enqueue(operation: OutboxEntity): Long
 

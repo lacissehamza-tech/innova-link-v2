@@ -183,7 +183,9 @@ class MainViewModel(
         }.toUiStateFlow()
 
     val conversations: StateFlow<UiState<List<Conversation>>> =
-        repository.observeConversations(currentUserId).toUiStateFlow()
+        _refreshTrigger.flatMapLatest {
+            repository.observeConversations(currentUserId)
+        }.toUiStateFlow()
 
     val blockedUsers: StateFlow<List<BlockedUserRecord>> =
         repository.social.observeBlockedUsers(currentUserId)
@@ -214,7 +216,7 @@ class MainViewModel(
     val messagesLimit: StateFlow<Long> = _messagesLimit.asStateFlow()
 
     val selectedMessages: StateFlow<UiState<List<ChatMessage>>> =
-        combine(_selectedConversationId, _messagesLimit) { convId, limit -> convId to limit }
+        combine(_selectedConversationId, _messagesLimit, _refreshTrigger) { convId, limit, _ -> convId to limit }
             .flatMapLatest { (convId, limit) ->
                 if (convId.isNullOrBlank()) flowOf(emptyList())
                 else repository.observeMessages(convId, currentUserId, limit)
@@ -347,15 +349,16 @@ class MainViewModel(
     init {
         runInitialProvisioning()
 
-        // Sync Cloud Firestore notifications into local Room table automatically
+        // Sync Cloud Firestore notifications into local Room table automatically (re-subscribes on reconnect)
         viewModelScope.launch {
-            repository.social.observeCloudNotifications(currentUserId)
-                .catch { /* non-fatal */ }
-                .collect { items ->
-                    if (items.isNotEmpty()) {
-                        repository.social.syncCloudNotificationsToRoom(currentUserId, items)
-                    }
+            _refreshTrigger.flatMapLatest {
+                repository.social.observeCloudNotifications(currentUserId)
+                    .catch { emit(emptyList()) }
+            }.collect { items ->
+                if (items.isNotEmpty()) {
+                    repository.social.syncCloudNotificationsToRoom(currentUserId, items)
                 }
+            }
         }
 
         // Keep online presence timestamp updated only when user allows showOnlineStatus

@@ -377,7 +377,7 @@ fun HomeScreen(
             // 6. Explicit 5-State Feed Rendering (Loading / Offline / Error / Empty / Success)
             if (!isOnline && postsState is UiState.Success && postsState.data.isNotEmpty()) {
                 item(key = "offline_notice_inline") {
-                    OfflineStatusBanner()
+                    OfflineStatusBanner(onRetry = onRetryFeed)
                 }
             }
 

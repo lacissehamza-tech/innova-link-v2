@@ -22,12 +22,10 @@ fun configureAppCheck(context: Context, intent: Intent?) {
 
 internal fun configureAppCheckSafely(context: Context, intent: Intent?): Boolean {
     return try {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            val app = FirebaseApp.initializeApp(context)
-            if (app == null) {
-                Log.w(TAG, "FirebaseApp is null; skipping App Check setup.")
-                return false
-            }
+        val appContext = context.applicationContext ?: context
+        if (FirebaseApp.getApps(appContext).isEmpty()) {
+            Log.w(TAG, "FirebaseApp is not initialized; skipping App Check setup.")
+            return false
         }
 
         if (BuildConfig.DEBUG) {
@@ -55,7 +53,7 @@ internal fun configureAppCheckSafely(context: Context, intent: Intent?): Boolean
         } else {
             val resId = context.resources.getIdentifier(RECAPTCHA_SITE_KEY_RES, "string", context.packageName)
             if (resId != 0) {
-                val siteKey = context.getString(resId)
+                val siteKey = context.getString(resId).trim()
                 if (siteKey.isNotBlank()) {
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
@@ -63,11 +61,15 @@ internal fun configureAppCheckSafely(context: Context, intent: Intent?): Boolean
                     Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
                     true
                 } else {
-                    Log.e(TAG, "recaptcha_site_key resource string is blank.")
+                    Log.w(
+                        TAG,
+                        "Release App Check not installed: recaptcha_site_key in firebase_applet_config.xml is blank. " +
+                            "Set the reCAPTCHA Enterprise site key for this Firebase project before enforcing App Check."
+                    )
                     false
                 }
             } else {
-                Log.e(TAG, "recaptcha_site_key string resource not found in package.")
+                Log.w(TAG, "Release App Check not installed: recaptcha_site_key string resource not found.")
                 false
             }
         }

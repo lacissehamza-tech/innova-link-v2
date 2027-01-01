@@ -53,14 +53,31 @@ object StartupRouteResolver {
         requiresBiometricUnlock: Boolean = false,
         isBiometricUnlocked: Boolean = true
     ): StartupDestination {
-        if (forceLocalFallback || isGuestPreview) {
+        // Guest Preview is strictly opt-in; never hijack the user into Guest Mode on network/Firebase failure.
+        if (isGuestPreview) {
             return StartupDestination.STANDALONE_LOCAL_HOME
         }
-        if (!isFirebaseReady) {
-            return StartupDestination.STANDALONE_LOCAL_HOME
+        if (forceLocalFallback) {
+            return if (hasSignedInUser) {
+                if (requiresBiometricUnlock && !isBiometricUnlocked) {
+                    StartupDestination.BIOMETRIC_LOCK
+                } else {
+                    StartupDestination.AUTHENTICATED_HOME
+                }
+            } else {
+                StartupDestination.AUTH
+            }
         }
-        if (!hasSignedInUser) {
-            return StartupDestination.AUTH
+        if (!hasSignedInUser || !isFirebaseReady) {
+            return if (hasSignedInUser && !isFirebaseReady) {
+                if (requiresBiometricUnlock && !isBiometricUnlocked) {
+                    StartupDestination.BIOMETRIC_LOCK
+                } else {
+                    StartupDestination.AUTHENTICATED_HOME
+                }
+            } else {
+                StartupDestination.AUTH
+            }
         }
         return if (requiresBiometricUnlock && !isBiometricUnlocked) {
             StartupDestination.BIOMETRIC_LOCK
@@ -120,14 +137,21 @@ object FirebaseBootstrap {
 
             if (app != null) {
                 firebaseReady = true
-                logI("FirebaseApp ready (name=${app.name}).")
+                val opts = app.options
+                logI(
+                    "FirebaseApp ready (name=${app.name}, projectId=${opts.projectId}, " +
+                        "storageBucket=${opts.storageBucket}, appId=${opts.applicationId})."
+                )
             } else {
                 lastError = "FirebaseApp.initializeApp returned null."
                 logW(lastError)
             }
         } catch (t: Throwable) {
-            lastError = t.localizedMessage ?: t::class.java.simpleName
-            logE("FirebaseApp initialization failed — falling back to local mode", t)
+            val causeDetail = t.cause?.let { c ->
+                " (cause=${c::class.java.simpleName}: ${c.localizedMessage ?: c.message ?: "unknown"})"
+            }.orEmpty()
+            lastError = "${t::class.java.simpleName}: ${t.localizedMessage ?: t.message ?: "unknown"}$causeDetail"
+            logE("FirebaseApp initialization failed — keeping user session and reporting Firebase error", t)
         }
 
         if (firebaseReady) {
@@ -201,7 +225,11 @@ object FirebaseBootstrap {
     fun safeFirestore(databaseId: String): FirebaseFirestore? {
         if (databaseId.isBlank() || !isFirebaseAppInitialized()) return null
         return try {
-            val instance = FirebaseFirestore.getInstance(databaseId)
+            val instance = if (databaseId == "(default)") {
+                FirebaseFirestore.getInstance()
+            } else {
+                FirebaseFirestore.getInstance(databaseId)
+            }
             if (databaseId !in configuredDbIds) {
                 runCatching {
                     val settings = FirebaseFirestoreSettings.Builder()

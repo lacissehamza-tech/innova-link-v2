@@ -1,7 +1,7 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-android-innovali-ac0436ad-f82d-4934-950c-56a380d1575d",
+      "database": "(default)",
       "rules": "firestore.rules"
     }
   ],

@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -609,7 +610,10 @@ fun ErrorStateBanner(
 }
 
 @Composable
-fun OfflineStatusBanner(modifier: Modifier = Modifier) {
+fun OfflineStatusBanner(
+    modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null
+) {
     val strings = LocalAppStrings.current
     Row(
         modifier = modifier
@@ -627,8 +631,17 @@ fun OfflineStatusBanner(modifier: Modifier = Modifier) {
         Text(
             text = strings.offlineBannerText,
             style = MaterialTheme.typography.labelMedium,
-            color = LuminousOrangeSoft
+            color = LuminousOrangeSoft,
+            modifier = Modifier.weight(1f)
         )
+        if (onRetry != null) {
+            TextButton(
+                onClick = onRetry,
+                modifier = Modifier.testTag("offline_retry_button")
+            ) {
+                Text(strings.retryText, color = NeonCyan, fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 

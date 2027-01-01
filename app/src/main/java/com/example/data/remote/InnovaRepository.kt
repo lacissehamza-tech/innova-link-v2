@@ -2298,16 +2298,23 @@ class InnovaRepository(
                     val json = JSONObject().apply {
                         rawPayload.forEach { (k, v) -> put(k, v) }
                     }.toString()
-                    outboxDao.enqueue(
-                        OutboxEntity(
-                            ownerUid = uid,
-                            operationType = "CREATE",
-                            collectionPath = "content_reports",
-                            documentId = reportRef.id,
-                            payloadJson = json,
-                            syncState = SyncState.PENDING
-                        )
+                    val existingPending = outboxDao.findPendingByTarget(
+                        ownerUid = uid,
+                        collectionPath = "content_reports",
+                        documentId = reportRef.id
                     )
+                    if (existingPending == null) {
+                        outboxDao.enqueue(
+                            OutboxEntity(
+                                ownerUid = uid,
+                                operationType = "CREATE",
+                                collectionPath = "content_reports",
+                                documentId = reportRef.id,
+                                payloadJson = json,
+                                syncState = SyncState.PENDING
+                            )
+                        )
+                    }
                     if (context != null) OutboxSyncScheduler.enqueue(context)
                     Result.success(false) // false = queued offline for reliable sync
                 } catch (queueErr: Exception) {

@@ -580,8 +580,14 @@ fun onGoogleSignInClicked(
             clearCredentialStateSafely(credentialManager)
             onAuthError(strings.errorGoogleUnavailable)
         } catch (e: GetCredentialException) {
-            Log.w(TAG, "Google Sign-In Credential Manager error (${e.type})", e)
-            onAuthError(strings.errorSignInFailed)
+            Log.w(TAG, "Google Sign-In Credential Manager error (${e.type}): ${e.message}", e)
+            val msg = e.message?.lowercase().orEmpty()
+            val mapped = when {
+                msg.contains("network") || msg.contains("timeout") -> strings.errorNetworkUnavailable
+                msg.contains("developer") || msg.contains("configuration") -> strings.errorGoogleConfigMissing
+                else -> strings.errorSignInFailed
+            }
+            onAuthError(mapped)
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {

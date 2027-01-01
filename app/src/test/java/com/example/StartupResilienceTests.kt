@@ -59,10 +59,10 @@ class StartupResilienceTests {
     }
 
     @Test
-    fun startupRouteResolver_entersStandaloneLocalModeWhenFirebaseFails() {
-        // Device without Google Play Services / broken Firebase config
+    fun startupRouteResolver_doesNotAutoEnterGuestModeWhenFirebaseFails() {
+        // Device without Google Play Services / broken Firebase config -> stay on AUTH (retryable), never hijack into Guest Mode
         assertEquals(
-            StartupDestination.STANDALONE_LOCAL_HOME,
+            StartupDestination.AUTH,
             StartupRouteResolver.resolvePostSplashDestination(
                 isFirebaseReady = false,
                 hasSignedInUser = false,
@@ -70,9 +70,9 @@ class StartupResilienceTests {
             )
         )
 
-        // Even if stale user flag exists, Firebase unavailable routes safely to standalone local mode
+        // Signed-in session preserved even when Firebase fails transiently (user does not lose account state)
         assertEquals(
-            StartupDestination.STANDALONE_LOCAL_HOME,
+            StartupDestination.AUTHENTICATED_HOME,
             StartupRouteResolver.resolvePostSplashDestination(
                 isFirebaseReady = false,
                 hasSignedInUser = true,
@@ -80,14 +80,36 @@ class StartupResilienceTests {
             )
         )
 
-        // Runtime Firestore failure falls back cleanly to standalone local mode
+        // Runtime Firestore failure preserves signed-in shell (shows retry UI) rather than forcing Guest Mode
         assertEquals(
-            StartupDestination.STANDALONE_LOCAL_HOME,
+            StartupDestination.AUTHENTICATED_HOME,
             StartupRouteResolver.resolvePostSplashDestination(
                 isFirebaseReady = true,
                 hasSignedInUser = true,
                 isGuestPreview = false,
                 forceLocalFallback = true
+            )
+        )
+
+        // Explicit Guest Mode choice still enters Standalone Local Home
+        assertEquals(
+            StartupDestination.STANDALONE_LOCAL_HOME,
+            StartupRouteResolver.resolvePostSplashDestination(
+                isFirebaseReady = false,
+                hasSignedInUser = false,
+                isGuestPreview = true
+            )
+        )
+
+        // Biometric gate still enforced when signed-in user launches offline/unready
+        assertEquals(
+            StartupDestination.BIOMETRIC_LOCK,
+            StartupRouteResolver.resolvePostSplashDestination(
+                isFirebaseReady = false,
+                hasSignedInUser = true,
+                isGuestPreview = false,
+                requiresBiometricUnlock = true,
+                isBiometricUnlocked = false
             )
         )
     }

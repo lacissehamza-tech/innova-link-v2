@@ -147,6 +147,7 @@ fun AuthScreen(
     onAuthSuccess: (verificationSent: Boolean?) -> Unit,
     onAuthInProgressChanged: (Boolean) -> Unit = {},
     onEnterGuestPreview: () -> Unit = {},
+    onRetryFirebase: () -> Unit = {},
     isFirebaseReady: Boolean = true,
     isOnline: Boolean = true,
     firebaseError: String? = null
@@ -374,13 +375,22 @@ fun AuthScreen(
                         Spacer(modifier = Modifier.height(24.dp))
 
                         if (!isOnline) {
-                            OfflineStatusBanner(modifier = Modifier.padding(bottom = 12.dp))
+                            OfflineStatusBanner(
+                                modifier = Modifier.padding(bottom = 12.dp),
+                                onRetry = {
+                                    errorMessage = null
+                                    onRetryFirebase()
+                                }
+                            )
                         }
 
                         if (!isFirebaseReady) {
                             ErrorStateBanner(
                                 message = firebaseError ?: strings.guestCloudRequiresSignIn,
-                                onRetry = onEnterGuestPreview
+                                onRetry = {
+                                    errorMessage = null
+                                    onRetryFirebase()
+                                }
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                         }
