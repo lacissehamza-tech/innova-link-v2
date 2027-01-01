@@ -6,6 +6,7 @@ import android.util.Log
 import com.example.BuildConfig
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -128,11 +129,32 @@ object FirebaseBootstrap {
 
         try {
             val apps = FirebaseApp.getApps(appContext)
-            val app = if (apps.isEmpty()) {
+            var app = if (apps.isEmpty()) {
                 logI("Initializing default FirebaseApp...")
                 FirebaseApp.initializeApp(appContext)
             } else {
                 apps.firstOrNull() ?: FirebaseApp.getInstance()
+            }
+
+            if (app == null) {
+                val resPkg = runCatching {
+                    appContext.resources.getResourcePackageName(
+                        com.google.android.gms.common.R.string.common_google_play_services_unknown_issue
+                    )
+                }.getOrNull()
+                val fallbackOptions = buildFallbackOptionsFromResources(appContext, resPkg)
+                if (fallbackOptions != null) {
+                    logW(
+                        "FirebaseApp.initializeApp returned null (pkg=${appContext.packageName}, resPkg=$resPkg); " +
+                            "retrying with explicit FirebaseOptions.Builder from generated resources."
+                    )
+                    app = FirebaseApp.initializeApp(appContext, fallbackOptions)
+                } else {
+                    logW(
+                        "Fallback FirebaseOptions unavailable (pkg=${appContext.packageName}, resPkg=$resPkg): " +
+                            "google_app_id or google_api_key missing from APK resources."
+                    )
+                }
             }
 
             if (app != null) {
@@ -143,7 +165,7 @@ object FirebaseBootstrap {
                         "storageBucket=${opts.storageBucket}, appId=${opts.applicationId})."
                 )
             } else {
-                lastError = "FirebaseApp.initializeApp returned null."
+                lastError = "FirebaseApp.initializeApp returned null (google_app_id missing from APK resources)."
                 logW(lastError)
             }
         } catch (t: Throwable) {
@@ -191,6 +213,52 @@ object FirebaseBootstrap {
             isFirebaseReady = false,
             errorMessage = reason
         )
+    }
+
+    private fun resolveStringResource(context: Context, name: String, extraPkg: String?): String? {
+        val candidatePackages = listOfNotNull(
+            context.packageName,
+            extraPkg,
+            "com.example"
+        ).distinct()
+        for (pkg in candidatePackages) {
+            val resId = runCatching {
+                context.resources.getIdentifier(name, "string", pkg)
+            }.getOrDefault(0)
+            if (resId != 0) {
+                val value = runCatching { context.getString(resId).trim() }.getOrNull()
+                if (!value.isNullOrEmpty()) return value
+            }
+        }
+        return null
+    }
+
+    private fun buildFallbackOptionsFromResources(context: Context, resPkg: String?): FirebaseOptions? {
+        val appId = resolveStringResource(context, "google_app_id", resPkg)
+        val apiKey = resolveStringResource(context, "google_api_key", resPkg)
+        val projectId = resolveStringResource(context, "project_id", resPkg)
+        val databaseUrl = resolveStringResource(context, "firebase_database_url", resPkg)
+        val storageBucket = resolveStringResource(context, "google_storage_bucket", resPkg)
+        val gcmSenderId = resolveStringResource(context, "gcm_defaultSenderId", resPkg)
+
+        logI(
+            "Firebase resource check: appId=${appId != null}, apiKey=${apiKey != null}, " +
+                "projectId=${projectId != null}, dbUrl=${databaseUrl != null}, " +
+                "bucket=${storageBucket != null}, senderId=${gcmSenderId != null}"
+        )
+
+        if (appId.isNullOrBlank() || apiKey.isNullOrBlank()) return null
+
+        return FirebaseOptions.Builder()
+            .setApplicationId(appId)
+            .setApiKey(apiKey)
+            .apply {
+                if (!projectId.isNullOrBlank()) setProjectId(projectId)
+                if (!databaseUrl.isNullOrBlank()) setDatabaseUrl(databaseUrl)
+                if (!storageBucket.isNullOrBlank()) setStorageBucket(storageBucket)
+                if (!gcmSenderId.isNullOrBlank()) setGcmSenderId(gcmSenderId)
+            }
+            .build()
     }
 
     fun isFirebaseAppInitialized(): Boolean {
