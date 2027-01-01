@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +28,8 @@ import java.net.Socket
 private const val TAG = "NetworkMonitor"
 private const val FIREBASE_PROBE_HOST = "firestore.googleapis.com"
 private const val FIREBASE_PROBE_PORT = 443
-private const val FIREBASE_PROBE_TIMEOUT_MS = 2500
+private const val FIREBASE_PROBE_TIMEOUT_MS = 4500
+private const val CELLULAR_PROBE_RETRY_DELAY_MS = 1200L
 
 enum class NetworkTransport {
     NONE,
@@ -168,23 +170,32 @@ class NetworkMonitor(context: Context) {
      * used ONLY when Android hasn't set NET_CAPABILITY_VALIDATED yet.
      * Never returns a simulated/fake true.
      */
-    private suspend fun probeFirebaseEndpoint(): Boolean = withContext(Dispatchers.IO) {
+    private suspend fun probeFirebaseEndpoint(transport: NetworkTransport): Boolean = withContext(Dispatchers.IO) {
         if (Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) {
             return@withContext true
         }
-        try {
-            Socket().use { socket ->
-                socket.connect(
-                    InetSocketAddress(FIREBASE_PROBE_HOST, FIREBASE_PROBE_PORT),
-                    FIREBASE_PROBE_TIMEOUT_MS
+        val attempts = if (transport == NetworkTransport.CELLULAR) 2 else 1
+        repeat(attempts) { attempt ->
+            try {
+                Socket().use { socket ->
+                    socket.connect(
+                        InetSocketAddress(FIREBASE_PROBE_HOST, FIREBASE_PROBE_PORT),
+                        FIREBASE_PROBE_TIMEOUT_MS
+                    )
+                }
+                Log.i(TAG, "Reachability probe succeeded on attempt ${attempt + 1} ($transport): $FIREBASE_PROBE_HOST:$FIREBASE_PROBE_PORT")
+                return@withContext true
+            } catch (t: Throwable) {
+                Log.w(
+                    TAG,
+                    "Reachability probe attempt ${attempt + 1}/$attempts failed ($transport, $FIREBASE_PROBE_HOST:$FIREBASE_PROBE_PORT): ${t.javaClass.simpleName}: ${t.message}"
                 )
+                if (attempt + 1 < attempts) {
+                    delay(CELLULAR_PROBE_RETRY_DELAY_MS)
+                }
             }
-            Log.i(TAG, "Reachability probe succeeded: $FIREBASE_PROBE_HOST:$FIREBASE_PROBE_PORT")
-            true
-        } catch (t: Throwable) {
-            Log.w(TAG, "Reachability probe failed ($FIREBASE_PROBE_HOST:$FIREBASE_PROBE_PORT): ${t.javaClass.simpleName}: ${t.message}")
-            false
         }
+        false
     }
 
     fun currentNetworkState(): NetworkState = snapshotNetworkState()
@@ -226,7 +237,7 @@ class NetworkMonitor(context: Context) {
 
             if (NetworkStateEvaluator.shouldRunReachabilityProbe(baseState)) {
                 probeScope.launch {
-                    val reachable = probeFirebaseEndpoint()
+                    val reachable = probeFirebaseEndpoint(baseState.transport)
                     val verifiedState = baseState.copy(isReachableByProbe = reachable)
                     // Only emit if we are still on the same underlying transport without newer state
                     val latest = snapshotNetworkState()
@@ -252,7 +263,12 @@ class NetworkMonitor(context: Context) {
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                emitAndProbeIfNeeded(snapshotNetworkState(networkOverride = network), "onAvailable")
+                val active = cm.activeNetwork
+                if (active == null || active == network) {
+                    emitAndProbeIfNeeded(snapshotNetworkState(networkOverride = network), "onAvailable")
+                } else {
+                    emitAndProbeIfNeeded(snapshotNetworkState(), "onAvailable(nonDefault)")
+                }
             }
 
             override fun onLost(network: Network) {
@@ -266,11 +282,16 @@ class NetworkMonitor(context: Context) {
             }
 
             override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+                val active = cm.activeNetwork
+                // Ignore blocked updates from a stale/non-default network during Wi-Fi <-> 4G/5G handoff.
+                if (active != null && active != network) return
                 val state = if (blocked) NetworkState() else snapshotNetworkState()
                 emitAndProbeIfNeeded(state, "onBlockedStatusChanged($blocked)")
             }
 
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                val active = cm.activeNetwork
+                if (active != null && active != network) return
                 val state = snapshotNetworkState(
                     networkOverride = network,
                     capsOverride = networkCapabilities

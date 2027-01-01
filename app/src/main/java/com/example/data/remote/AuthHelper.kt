@@ -229,6 +229,14 @@ fun attemptAutoSignIn(
     }
 }
 
+private fun ensureFirebaseAuth(context: Context?): FirebaseAuth? {
+    FirebaseBootstrap.safeFirebaseAuth()?.let { return it }
+    if (context != null) {
+        FirebaseBootstrap.initialize(context, null)
+    }
+    return FirebaseBootstrap.safeFirebaseAuth()
+}
+
 fun signUpWithEmailPassword(
     displayName: String,
     email: String,
@@ -236,9 +244,10 @@ fun signUpWithEmailPassword(
     strings: AuthAccountStrings,
     onAuthSuccess: (verificationSent: Boolean) -> Unit,
     onAuthError: (String) -> Unit,
-    scope: CoroutineScope
+    scope: CoroutineScope,
+    context: Context? = null
 ) {
-    val auth = FirebaseBootstrap.safeFirebaseAuth()
+    val auth = ensureFirebaseAuth(context)
     if (auth == null) {
         onAuthError(strings.errorNetworkUnavailable)
         return
@@ -285,9 +294,10 @@ fun signInWithEmailPassword(
     strings: AuthAccountStrings,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
-    scope: CoroutineScope
+    scope: CoroutineScope,
+    context: Context? = null
 ) {
-    val auth = FirebaseBootstrap.safeFirebaseAuth()
+    val auth = ensureFirebaseAuth(context)
     if (auth == null) {
         onAuthError(strings.errorNetworkUnavailable)
         return
@@ -317,9 +327,10 @@ fun sendPasswordResetEmail(
     strings: AuthAccountStrings,
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
-    scope: CoroutineScope
+    scope: CoroutineScope,
+    context: Context? = null
 ) {
-    val auth = FirebaseBootstrap.safeFirebaseAuth()
+    val auth = ensureFirebaseAuth(context)
     if (auth == null) {
         onError(strings.errorNetworkUnavailable)
         return
@@ -539,7 +550,7 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
-    val auth = FirebaseBootstrap.safeFirebaseAuth()
+    val auth = ensureFirebaseAuth(context)
     if (auth == null) {
         onAuthError(strings.errorNetworkUnavailable)
         return

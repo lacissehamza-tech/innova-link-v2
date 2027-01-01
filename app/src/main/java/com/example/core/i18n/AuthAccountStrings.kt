@@ -50,7 +50,9 @@ data class AuthAccountStrings(
     val errorUnexpectedCredential: String,
     val errorSignInFailed: String,
     val provisioningErrorTitle: String,
-    val provisioningRetryButton: String
+    val provisioningRetryButton: String,
+    val showPasswordLabel: String,
+    val hidePasswordLabel: String
 )
 
 private val ArabicAuthAccountStrings = AuthAccountStrings(
@@ -103,7 +105,9 @@ private val ArabicAuthAccountStrings = AuthAccountStrings(
     errorUnexpectedCredential = "نوع بيانات الاعتماد المستلمة غير متوقع.",
     errorSignInFailed = "تعذر إكمال تسجيل الدخول. يرجى المحاولة مجدداً.",
     provisioningErrorTitle = "تعذر إكمال تهيئة ملفك السحابي",
-    provisioningRetryButton = "إعادة المحاولة"
+    provisioningRetryButton = "إعادة المحاولة",
+    showPasswordLabel = "إظهار كلمة المرور",
+    hidePasswordLabel = "إخفاء كلمة المرور"
 )
 
 private val FrenchAuthAccountStrings = AuthAccountStrings(
@@ -156,7 +160,9 @@ private val FrenchAuthAccountStrings = AuthAccountStrings(
     errorUnexpectedCredential = "Type d'identifiant inattendu.",
     errorSignInFailed = "Échec de la connexion. Veuillez réessayer.",
     provisioningErrorTitle = "Impossible de finaliser votre profil cloud",
-    provisioningRetryButton = "Réessayer"
+    provisioningRetryButton = "Réessayer",
+    showPasswordLabel = "Afficher le mot de passe",
+    hidePasswordLabel = "Masquer le mot de passe"
 )
 
 private val EnglishAuthAccountStrings = AuthAccountStrings(
@@ -209,7 +215,9 @@ private val EnglishAuthAccountStrings = AuthAccountStrings(
     errorUnexpectedCredential = "Unexpected credential type returned.",
     errorSignInFailed = "Sign-in failed. Please try again.",
     provisioningErrorTitle = "Could not finish setting up your cloud profile",
-    provisioningRetryButton = "Retry"
+    provisioningRetryButton = "Retry",
+    showPasswordLabel = "Show password",
+    hidePasswordLabel = "Hide password"
 )
 
 fun authAccountStringsFor(language: AppLanguage): AuthAccountStrings = when (language) {

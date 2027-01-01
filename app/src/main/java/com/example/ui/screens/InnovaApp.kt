@@ -218,8 +218,8 @@ fun InnovaLinkRootApp(
     var biometricUnlocked by remember(currentUser?.uid) { mutableStateOf(enteredAuthFlow) }
     val rootAuthStrings = remember(prefs.language) { authAccountStringsFor(prefs.language) }
 
-    LaunchedEffect(isOnline, networkState.transport) {
-        if (isOnline && !healthState.isFirebaseReady) {
+    LaunchedEffect(healthState.isFirebaseReady, isOnline, networkState.transport) {
+        if (!healthState.isFirebaseReady) {
             FirebaseBootstrap.initialize(context, null)
         }
     }
