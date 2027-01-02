@@ -10,7 +10,7 @@
       "client_info": {
         "mobilesdk_app_id": "1:517311503129:android:ba3028c9f9210b28d88388",
         "android_client_info": {
-          "package_name": "com.aistudio.innovalink.dzqmrX"
+          "package_name": "com.aistudio.innovalink.dzqmrx"
         }
       },
       "oauth_client": [
@@ -18,7 +18,7 @@
           "client_id": "517311503129-tbgne5oe08vsjkbf052mb095bk0obikc.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
-            "package_name": "com.aistudio.innovalink.dzqmrX",
+            "package_name": "com.aistudio.innovalink.dzqmrx",
             "certificate_hash": "376f57103e7cf626b6ad97009480324331a8902a"
           }
         },
