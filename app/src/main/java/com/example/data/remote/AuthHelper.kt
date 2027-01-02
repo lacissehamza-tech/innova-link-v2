@@ -10,6 +10,7 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.BuildConfig
 import com.example.core.i18n.AuthAccountStrings
 import com.example.core.security.FirebaseBootstrap
 import com.example.core.utils.findActivity
@@ -86,6 +87,25 @@ object EmailAuthValidator {
     }
 }
 
+private fun logAuthErrorDebug(action: String, throwable: Throwable) {
+    if (!BuildConfig.DEBUG) return
+    val code = (throwable as? FirebaseAuthException)?.errorCode
+        ?: (throwable as? GetCredentialException)?.type
+        ?: "N/A"
+    val causeInfo = throwable.cause?.let { "${it::class.java.simpleName}: ${it.message}" } ?: "none"
+    Log.e(
+        TAG,
+        "[$action] type=${throwable::class.java.simpleName} code=$code message=${throwable.message} cause=$causeInfo",
+        throwable
+    )
+}
+
+private fun logFirebaseAuthUnavailableDebug(action: String) {
+    if (!BuildConfig.DEBUG) return
+    val initError = FirebaseBootstrap.healthState.value.errorMessage ?: "unknown"
+    Log.e(TAG, "[$action] FirebaseAuth unavailable (initError=$initError)")
+}
+
 fun mapFirebaseAuthError(throwable: Throwable, strings: AuthAccountStrings): String {
     if (throwable is FirebaseNetworkException) {
         return strings.errorNetworkUnavailable
@@ -157,10 +177,11 @@ fun attemptAutoSignIn(
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope,
-    isOnline: Boolean = true
+    @Suppress("UNUSED_PARAMETER") isOnline: Boolean = true
 ) {
-    val auth = FirebaseBootstrap.safeFirebaseAuth()
+    val auth = ensureFirebaseAuth(context)
     if (auth == null) {
+        logFirebaseAuthUnavailableDebug("attemptAutoSignIn")
         Log.w(TAG, "attemptAutoSignIn skipped: FirebaseAuth unavailable.")
         onUnauthenticated()
         return
@@ -168,11 +189,6 @@ fun attemptAutoSignIn(
     if (auth.currentUser != null) {
         Log.i(TAG, "attemptAutoSignIn: existing cached user found.")
         onAuthSuccess()
-        return
-    }
-    if (!isOnline) {
-        Log.i(TAG, "attemptAutoSignIn skipped while offline.")
-        onUnauthenticated()
         return
     }
     if (credentialManager == null) {
@@ -223,7 +239,7 @@ fun attemptAutoSignIn(
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            Log.d(TAG, "Silent auto sign-in unavailable: ${t.message}")
+            logAuthErrorDebug("attemptAutoSignIn", t)
             onUnauthenticated()
         }
     }
@@ -249,7 +265,8 @@ fun signUpWithEmailPassword(
 ) {
     val auth = ensureFirebaseAuth(context)
     if (auth == null) {
-        onAuthError(strings.errorNetworkUnavailable)
+        logFirebaseAuthUnavailableDebug("signUpWithEmailPassword")
+        onAuthError(strings.errorSignInFailed)
         return
     }
     val cleanName = displayName.trim().take(80)
@@ -282,7 +299,7 @@ fun signUpWithEmailPassword(
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            Log.e(TAG, "Email sign-up failed", t)
+            logAuthErrorDebug("signUpWithEmailPassword", t)
             onAuthError(mapFirebaseAuthError(t, strings))
         }
     }
@@ -299,7 +316,8 @@ fun signInWithEmailPassword(
 ) {
     val auth = ensureFirebaseAuth(context)
     if (auth == null) {
-        onAuthError(strings.errorNetworkUnavailable)
+        logFirebaseAuthUnavailableDebug("signInWithEmailPassword")
+        onAuthError(strings.errorSignInFailed)
         return
     }
     val cleanEmail = email.trim()
@@ -316,7 +334,7 @@ fun signInWithEmailPassword(
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            Log.e(TAG, "Email sign-in failed", t)
+            logAuthErrorDebug("signInWithEmailPassword", t)
             onAuthError(mapFirebaseAuthError(t, strings))
         }
     }
@@ -332,7 +350,8 @@ fun sendPasswordResetEmail(
 ) {
     val auth = ensureFirebaseAuth(context)
     if (auth == null) {
-        onError(strings.errorNetworkUnavailable)
+        logFirebaseAuthUnavailableDebug("sendPasswordResetEmail")
+        onError(strings.errorSignInFailed)
         return
     }
     val cleanEmail = email.trim()
@@ -343,7 +362,7 @@ fun sendPasswordResetEmail(
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            Log.e(TAG, "Password reset failed", t)
+            logAuthErrorDebug("sendPasswordResetEmail", t)
             onError(mapFirebaseAuthError(t, strings))
         }
     }
@@ -404,11 +423,12 @@ suspend fun obtainGoogleIdToken(
         clearCredentialStateSafely(credentialManager)
         Result.failure(IllegalStateException(strings.errorGoogleUnavailable, e))
     } catch (e: GetCredentialException) {
-        Log.w(TAG, "Credential Manager error (${e.type}): ${e.message}", e)
+        logAuthErrorDebug("obtainGoogleIdToken", e)
         Result.failure(IllegalStateException(strings.errorSignInFailed, e))
     } catch (ce: CancellationException) {
         throw ce
     } catch (t: Throwable) {
+        logAuthErrorDebug("obtainGoogleIdToken", t)
         Result.failure(t)
     }
 }
@@ -552,7 +572,8 @@ fun onGoogleSignInClicked(
 ) {
     val auth = ensureFirebaseAuth(context)
     if (auth == null) {
-        onAuthError(strings.errorNetworkUnavailable)
+        logFirebaseAuthUnavailableDebug("onGoogleSignInClicked")
+        onAuthError(strings.errorSignInFailed)
         return
     }
     if (credentialManager == null) {
@@ -591,7 +612,7 @@ fun onGoogleSignInClicked(
             clearCredentialStateSafely(credentialManager)
             onAuthError(strings.errorGoogleUnavailable)
         } catch (e: GetCredentialException) {
-            Log.w(TAG, "Google Sign-In Credential Manager error (${e.type}): ${e.message}", e)
+            logAuthErrorDebug("onGoogleSignInClicked:credential", e)
             val msg = e.message?.lowercase().orEmpty()
             val mapped = when {
                 msg.contains("network") || msg.contains("timeout") -> strings.errorNetworkUnavailable
@@ -602,7 +623,7 @@ fun onGoogleSignInClicked(
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            Log.e(TAG, "Google Sign-In failed", t)
+            logAuthErrorDebug("onGoogleSignInClicked:firebase", t)
             onAuthError(mapFirebaseAuthError(t, strings))
         }
     }
